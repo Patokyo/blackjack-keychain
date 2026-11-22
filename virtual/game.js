@@ -14,14 +14,19 @@
     - a two card 21 is a natural, and not after a split
     - a natural beats any 21 made with three or more cards
     - two naturals, or two ordinary 21s, push
-    - $100 to start, a fixed $10 on every hand
-    - a split hand costs another $10, a double costs another $10
+    - $100 to start, and the bet on every hand is the player's, from $5
+      up to $100, set before the cards come out. A bank holding less than
+      the bet allows caps it, so a hand never stakes more than the bank
+      can lose
+    - a split hand and a double each cost another bet the size of the one
+      already on the hand
     - money is counted in cents, a natural pays 3:2, and the half dollar
       it can pay on a short bet is kept (the display drops it)
     - a bank under $10 goes on the next hand whole, and only an empty
       bank stops the game
     - the bank stops at $9999, which is the jackpot
-    - the bankroll and the best bank are kept between sessions
+    - a run starts at $100 every load, and only the best bank is kept
+      between sessions
 
   Everything here is state without a clock: ui.js runs the round, because
   the sketch's pauses and its display refresh are the same thing.
@@ -47,15 +52,31 @@
   // Money is counted in cents, so a 3:2 natural on an odd bet is carried
   // exactly rather than rounded away
   const STARTING_BANKROLL = 10000;        // $100.00
-  const BET = 1000;                       // $10.00
+
+  // The bet is the player's to set before every hand: what a run starts
+  // on, the least it can be, the most it can be, and what one press moves
+  // it by
+  const BET = 1000;                       // $10.00, the bet a run starts on
+  const MIN_BET = 500;                    // $5.00, the smallest bet allowed
+  const MAX_BET = 10000;                  // $100.00, the largest bet allowed
+  const BET_STEP = 500;                   // $5.00, one press of hit or stand
+
   const MAX_BANK = 999900;                // $9999.00, the most four digits show
 
-  // Bumped whenever the stored meaning changes. This one counts cents and
-  // pays 3:2, so a balance left by an older build is ignored.
-  const BANKROLL_VERSION = 2;
-
-  const BANK_KEY = 'blackjack-keychain.bankroll';
+  // The one thing kept between sessions: the best bank
   const HIGH_KEY = 'blackjack-keychain.highscore';
+
+  // The drill's memory: one byte per hand of the chart, counting right
+  // answers in a row, and the key it is kept under. The chart has 300
+  // hands, which is exactly the size of the sketch's EEPROM table.
+  const CELL_COUNT = 300;
+  const CELL_SOFT = 100;
+  const CELL_HARD = 180;
+  const NO_CELL = 255;   // a hand the chart has no row for
+  const MASTERY_MAX = 3;
+  const REVIEW_EVERY = 6;
+  const MASTERY_KEY = 'blackjack-keychain.mastery';
+  const UP_CARDS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 1];
 
 
   // --------------------------------------------------
@@ -236,13 +257,28 @@
 
       if (total === 12) return (up >= 4 && up <= 6) ? 'S' : 'H';
 
-      if (total === 11) return 'D';
+      // These fall through to the available-action check below, so a
+      // hit that leaves 9, 10 or 11 is graded HIT when doubling is
+      // no longer on the table
+      if (total === 11) {
 
-      if (total === 10) return (up <= 9) ? 'D' : 'H';
+        // An ace up is the one exception: this device never peeks at the
+        // hole card, and an S17 dealer stands on 17, so 11 against an ace
+        // is a hit rather than a double
+        action = (up === 11) ? 'H' : 'D';
 
-      if (total === 9) return (up >= 3 && up <= 6) ? 'D' : 'H';
+      } else if (total === 10) {
 
-      return 'H';
+        action = (up <= 9) ? 'D' : 'H';
+
+      } else if (total === 9) {
+
+        action = (up >= 3 && up <= 6) ? 'D' : 'H';
+
+      } else {
+
+        return 'H';
+      }
     }
 
     // A double is only available on the first two cards
@@ -255,11 +291,91 @@
 
 
   // --------------------------------------------------
+  // THE DRILL
+  // The chart is 300 hands: ten pair rows, eight soft rows and the twelve
+  // hard totals that still have a decision in them, each against the ten
+  // dealer up cards. The bands and the weighting are the sketch's.
+  // --------------------------------------------------
+
+  // A cell is a pair (0), a soft hand (1) or a hard total (2)
+  function cellKind(index) {
+
+    if (index < CELL_SOFT) return 0;
+    if (index < CELL_HARD) return 1;
+
+    return 2;
+  }
+
+
+  function cellUp(index) { return UP_CARDS[index % 10]; }
+
+
+  // The value of the pair, 1 for a pair of aces
+  function cellPair(index) { return Math.floor(index / 10) + 1; }
+
+
+  // The low card of a soft hand, so 2 is A,2 and 9 is A,9
+  function cellSoftLow(index) { return Math.floor((index - CELL_SOFT) / 10) + 2; }
+
+
+  function cellHardTotal(index) { return Math.floor((index - CELL_HARD) / 10) + 5; }
+
+
+  // The hands that catch people out: the soft 18s that stand, the 16s that
+  // do not, 15 against a ten, 11 against an ace and a pair of 9s against a 7
+  function cellIsTricky(index) {
+
+    const up = cellUp(index);
+    const kind = cellKind(index);
+
+    if (kind === 1 && cellSoftLow(index) === 7) {
+      return up === 2 || up === 1 || up >= 7;
+    }
+
+    if (kind === 2) {
+
+      const total = cellHardTotal(index);
+
+      if (total === 16) return up === 1 || up >= 9;
+      if (total === 15) return up === 10;
+      if (total === 11) return up === 1;
+    }
+
+    if (kind === 0 && cellPair(index) === 9) {
+      return up === 7;
+    }
+
+    return false;
+  }
+
+
+  // Which band a hand belongs to, from the hands that come up most to the
+  // ones that need the most thought
+  function cellLevel(index) {
+
+    if (cellIsTricky(index)) return 5;
+
+    const kind = cellKind(index);
+
+    if (kind === 0) return 4;   // pairs
+    if (kind === 1) return 3;   // soft hands
+
+    const total = cellHardTotal(index);
+
+    if (total <= 8) return 1;   // nothing to get wrong
+    if (total <= 11) return 2;  // the doubles
+
+    const up = cellUp(index);
+
+    return (up === 1 || up >= 7) ? 2 : 1;
+  }
+
+
+  // --------------------------------------------------
   // STORAGE
-  // The bankroll is stored with its complement behind a format tag, the
-  // way the sketch keeps it in EEPROM. A write cut short can only damage
-  // one value, so a damaged save reads back as a mismatch instead of a
-  // wrong balance.
+  // The high score is the only thing that survives a reload, the way the
+  // sketch keeps it in EEPROM. The bankroll starts again at $100 on every
+  // load.
   // --------------------------------------------------
 
   function readStore(key) {
@@ -279,37 +395,6 @@
     } catch (error) {
       // Private mode or a full store: the run just does not survive a reload
     }
-  }
-
-
-  function loadStoredBank() {
-
-    const raw = readStore(BANK_KEY);
-
-    if (!raw) return -1;
-
-    let saved;
-
-    try {
-      saved = JSON.parse(raw);
-    } catch (error) {
-      return -1;
-    }
-
-    if (!saved || saved.version !== BANKROLL_VERSION) return -1;
-    if (saved.check !== ~saved.bankroll) return -1;
-
-    return saved.bankroll;
-  }
-
-
-  function saveStoredBank(bankroll) {
-
-    writeStore(BANK_KEY, JSON.stringify({
-      version: BANKROLL_VERSION,
-      bankroll: bankroll,
-      check: ~bankroll
-    }));
   }
 
 
@@ -338,17 +423,24 @@
     let bankroll = STARTING_BANKROLL;
     let highscore = 0;
 
-    // What is already stored, so a hand that changed nothing costs no
-    // write at all
-    let savedBankroll = STARTING_BANKROLL;
-
-    // Latched by ui.js at the start of each hand
+    // Latched by ui.js the instant the switch moves
     let mode = 'train';
+
+    // The bet set for the next hand, kept from hand to hand until it is
+    // changed again. Not stored, so a run starts on $10.
+    let betAmount = BET;
 
     // Train mode score, one count per decision. Not stored anywhere and
     // reset every time a train session starts.
     let correctDecisions = 0;
     let totalDecisions = 0;
+
+    // The drill: one byte per chart hand, kept in the store, plus the hand
+    // asked about this round and the band it may have just finished
+    const mastery = new Uint8Array(CELL_COUNT);
+    let masteredCells = 0;
+    let drillCell = 0;
+    let levelUp = 0;
 
     // The four hands of a round, as in the sketch: slots, not a growing
     // list, so a split shifts the later hands along
@@ -419,17 +511,75 @@
     // BETTING
     // ------------------------------------------------
 
-    // What one bet costs this round. The bank can fall below a full bet,
-    // and then the whole of it goes on the table: $5 staked is better
-    // than $5 sat out. Train mode has no bank, so it always plays full
-    // bets.
+    // The bet that goes on the next hand, kept inside what the bank can
+    // cover and under the ceiling. Nothing under the minimum can be bet
+    // while the bank holds that much, and nothing above the bank at all.
+    // A bank too small for the minimum goes on the table whole: $3 staked
+    // is a better end to a run than $3 sat out.
+    function chosenBet() {
+
+      if (bankroll <= 0) return 0;
+
+      if (bankroll < MIN_BET) return bankroll;
+
+      if (betAmount < MIN_BET) return MIN_BET;
+
+      if (betAmount > bankroll) return bankroll;
+
+      if (betAmount > MAX_BET) return MAX_BET;
+
+      return betAmount;
+    }
+
+
+    // One button's worth of change, held to the same limits: a double that
+    // would pass the bank stops at the bank, and a half that would fall
+    // under the minimum stops at the minimum. Returns false when the press
+    // asked for more than the bank can cover, more than the ceiling allows
+    // or less than the minimum, which the caller answers with the usual two
+    // blinks so no end of the range is ever silent.
+    function changeBet(button) {
+
+      // An all in bet has nothing to move: there is no room above it and
+      // the minimum is already out of reach, so every press is refused
+      if (bankroll < MIN_BET) {
+
+        betAmount = chosenBet();
+        return false;
+      }
+
+      let bet = chosenBet();
+
+      if (button === 'H') bet += BET_STEP;
+      else if (button === 'S') bet -= BET_STEP;
+      else if (button === 'D') bet *= 2;
+      else if (button === 'P') bet = Math.floor(bet / 2);
+
+      // The ceiling and the bank are two separate reasons to stop, and
+      // either one refuses the press
+      const overBank = bet > bankroll;
+      const overMax = bet > MAX_BET;
+      const underMin = bet < MIN_BET;
+
+      if (overBank) bet = bankroll;
+      if (overMax) bet = MAX_BET;
+      if (underMin) bet = MIN_BET;
+
+      betAmount = bet;
+
+      return !overBank && !overMax && !underMin;
+    }
+
+
+    // What one bet costs this round, which is the bet the player has set.
+    // Train mode has no bank, so there every hand is the same $10.
     function betSize() {
 
       if (mode === 'train') {
         return BET;
       }
 
-      return (bankroll < BET) ? bankroll : BET;
+      return chosenBet();
     }
 
 
@@ -504,51 +654,55 @@
     }
 
 
-    function saveBankroll() {
-
-      saveStoredBank(bankroll);
-      savedBankroll = bankroll;
-    }
-
-
     function saveHighscore() {
 
       writeStore(HIGH_KEY, String(highscore));
     }
 
 
-    // -1 when nothing trustworthy is stored, which is what a blank store,
-    // a half written pair and an older build's balance all look like
-    function loadBankroll() {
+    function saveMastery() {
 
-      const stored = loadStoredBank();
+      writeStore(MASTERY_KEY, Array.prototype.join.call(mastery, ','));
+    }
+
+
+    function loadMastery() {
+
+      const raw = readStore(MASTERY_KEY);
+
+      masteredCells = 0;
+
+      if (!raw) return;
+
+      const parts = raw.split(',');
+
+      for (let i = 0; i < CELL_COUNT; i++) {
+
+        const value = Number(parts[i]);
+        const kept = (Number.isFinite(value) && value >= 0 && value <= MASTERY_MAX)
+          ? Math.floor(value)
+          : 0;
+
+        mastery[i] = kept;
+
+        if (kept >= MASTERY_MAX) {
+          masteredCells++;
+        }
+      }
+    }
+
+
+    // A blank store reads back as -1
+    function loadHighscore() {
 
       highscore = loadStoredHighscore();
-
-      // A blank store, a damaged save or a balance from an older build
-      // means whatever high score is left behind is in the old units too,
-      // so it goes with it
-      if (stored < 0) {
-        highscore = 0;
-        saveHighscore();
-      }
 
       if (highscore < 0) {
         highscore = 0;
       }
 
-      // Pick up the run where it was left. A run that finished wiped out,
-      // or on the 9999 jackpot, starts over at 100.
-      if (stored < 0 || stored === 0 || stored >= MAX_BANK) {
-
-        bankroll = STARTING_BANKROLL;
-        saveBankroll();
-
-      } else {
-
-        bankroll = stored;
-        savedBankroll = bankroll;
-      }
+      // Every load starts a fresh run at $100
+      bankroll = STARTING_BANKROLL;
     }
 
 
@@ -635,12 +789,6 @@
         highscore = bankroll;
         saveHighscore();
       }
-
-      // Carry the balance over to the next session, unless a push left it
-      // exactly where it was
-      if (bankroll !== savedBankroll) {
-        saveBankroll();
-      }
     }
 
 
@@ -661,16 +809,15 @@
     function restartBank() {
 
       bankroll = STARTING_BANKROLL;
-      saveBankroll();
+      betAmount = BET;
     }
 
 
-    // The jackpot is a finished run: it comes back playable at 100 next
-    // time instead of dropping straight into the egg again
+    // The jackpot is a finished run: it comes back playable at 100, because
+    // nothing of the run is stored
     function finishEgg() {
 
       bankroll = STARTING_BANKROLL;
-      saveBankroll();
     }
 
 
@@ -685,8 +832,11 @@
     }
 
 
-    // Marks one decision against the book and returns whether it was right
-    function grade(chosen, best) {
+    // Marks one decision against the book and returns whether it was right.
+    // The hand and the number of hands are passed in because the hand a round
+    // is showing moves as it is played out; without them the drill's own hand
+    // is used, which is what a single decision on the dealt hand is.
+    function grade(chosen, best, hand, handCount) {
 
       const correct = (chosen === best);
 
@@ -694,6 +844,16 @@
 
       if (correct) {
         correctDecisions++;
+      }
+
+      // Every decision is stored against the row the hand stood on when the
+      // answer was given, so the 12 that a hit makes out of an 8 is learned
+      // as well as the 8 was. A hand the chart has no row for, such as a
+      // bust or a 21, counts for the accuracy only.
+      const cell = cellForHand(hand || hands[0], dealerUp, handCount || 1);
+
+      if (cell !== NO_CELL) {
+        recordDrill(cell, correct);
       }
 
       return correct;
@@ -710,6 +870,220 @@
 
 
     // ------------------------------------------------
+    // THE DRILL
+    // ------------------------------------------------
+
+    // The first band with anything left to master, or 0 when the whole
+    // chart is mastered
+    function firstUnmasteredLevel() {
+
+      for (let level = 1; level <= 5; level++) {
+
+        for (let i = 0; i < CELL_COUNT; i++) {
+
+          if (cellLevel(i) === level && mastery[i] < MASTERY_MAX) {
+            return level;
+          }
+        }
+      }
+
+      return 0;
+    }
+
+
+    // Four for a hand never answered, down to one for a hand a single right
+    // answer from mastered
+    function cellWeight(index) {
+
+      const value = mastery[index];
+
+      return (value >= MASTERY_MAX) ? 0 : MASTERY_MAX - value + 1;
+    }
+
+
+    // The hand to deal: from the first band not yet mastered, weighted
+    // towards the hands answered wrong most often, with the odd hand from
+    // a band below so the easy ones stay learned
+    function chooseDrillCell() {
+
+      const level = firstUnmasteredLevel();
+
+      // Everything is mastered: the drill carries on evenly
+      if (level === 0) return Math.floor(rng() * CELL_COUNT);
+
+      const review = (level > 1) && (Math.floor(rng() * REVIEW_EVERY) === 0);
+      let total = 0;
+
+      for (let i = 0; i < CELL_COUNT; i++) {
+
+        if (review) {
+
+          if (cellLevel(i) < level && mastery[i] >= MASTERY_MAX) total++;
+
+        } else if (cellLevel(i) === level) {
+
+          total += cellWeight(i);
+        }
+      }
+
+      if (total === 0) return Math.floor(rng() * CELL_COUNT);
+
+      let pick = Math.floor(rng() * total);
+
+      for (let i = 0; i < CELL_COUNT; i++) {
+
+        if (review) {
+
+          if (cellLevel(i) < level && mastery[i] >= MASTERY_MAX) {
+
+            if (pick === 0) return i;
+
+            pick--;
+          }
+
+        } else if (cellLevel(i) === level) {
+
+          const weight = cellWeight(i);
+
+          if (pick < weight) return i;
+
+          pick -= weight;
+        }
+      }
+
+      return Math.floor(rng() * CELL_COUNT);
+    }
+
+
+    // The two cards that make the chosen hand, and the dealer's up card.
+    // Hard totals are built from two different values, so that no pair
+    // stands in for a total the chart prints on a row of its own.
+    function cellCards(index) {
+
+      const kind = cellKind(index);
+      let first;
+      let second;
+
+      if (kind === 0) {
+
+        first = cellPair(index);
+        second = first;
+
+      } else if (kind === 1) {
+
+        first = 1;
+        second = cellSoftLow(index);
+
+      } else {
+
+        const total = cellHardTotal(index);
+        const options = [];
+
+        for (let a = 2; a <= 9; a++) {
+
+          const b = total - a;
+
+          if (b >= 2 && b <= 10 && b !== a) options.push([a, b]);
+        }
+
+        const pick = options[Math.floor(rng() * options.length)] || [2, total - 2];
+
+        first = pick[0];
+        second = pick[1];
+      }
+
+      return { first: first, second: second, up: cellUp(index) };
+    }
+
+
+    // Where an up card sits in a chart row: the ten columns run 2 to 9,
+    // then 10, then the ace
+    function upIndex(up) {
+
+      if (up === 1 || up === 11) return 9;
+
+      return up - 2;
+    }
+
+
+    // The chart row a hand is standing on, or NO_CELL when the chart has
+    // none for it. A hand that can still be split is asked about on its pair
+    // row, which is the row bestAction grades it against; once it cannot be
+    // split, the total is what the book has to say.
+    function cellForHand(hand, up, handCount) {
+
+      if (hand.count < 2 || handIsBust(hand)) return NO_CELL;
+
+      if (hand.count === 2 && hand.pairValue !== 0 && canSplit(hand, handCount)) {
+        return (hand.pairValue - 1) * 10 + upIndex(up);
+      }
+
+      const total = handTotal(hand);
+
+      if (handIsSoft(hand)) {
+
+        // Soft 13 to 20 have rows of their own; a soft 21 stands
+        if (total < 13 || total > 20) return NO_CELL;
+
+        return CELL_SOFT + (total - 13) * 10 + upIndex(up);
+      }
+
+      // Hard 5 to 16 are the totals with a decision in them; 17 and up
+      // stand, and nothing below 5 can be made of two cards
+      if (total < 5 || total > 16) return NO_CELL;
+
+      return CELL_HARD + (total - 5) * 10 + upIndex(up);
+    }
+
+
+    // One answer, stored against the chart row it was given on. Returns the
+    // band number when that answer was the last one the band needed.
+    function recordDrill(cell, correct) {
+
+      const before = mastery[cell];
+      let after;
+
+      if (correct) {
+
+        after = (before < MASTERY_MAX) ? before + 1 : before;
+
+      } else {
+
+        // Three in a row, so a miss starts the count again. A hand that was
+        // already mastered only drops one step.
+        after = (before >= MASTERY_MAX) ? 1 : 0;
+      }
+
+      if (after === before) return 0;
+
+      mastery[cell] = after;
+
+      if (before < MASTERY_MAX && after >= MASTERY_MAX) masteredCells++;
+      if (before >= MASTERY_MAX && after < MASTERY_MAX) masteredCells--;
+
+      saveMastery();
+
+      const level = cellLevel(cell);
+
+      for (let i = 0; i < CELL_COUNT; i++) {
+
+        if (cellLevel(i) === level && mastery[i] < MASTERY_MAX) return 0;
+      }
+
+      levelUp = level;
+
+      return level;
+    }
+
+
+    // How much of the chart is mastered, in hundredths of a percent
+    function masteryHundredths() {
+
+      return Math.floor((masteredCells * 10000) / CELL_COUNT);
+    }
+
+
+    // ------------------------------------------------
     // ROUND
     // ------------------------------------------------
 
@@ -719,11 +1093,29 @@
 
       clearHand(hands[0]);
 
-      dealerUp = drawCard();
-      dealerHole = drawCard();
+      if (mode === 'train') {
 
-      addCard(hands[0], drawCard());
-      addCard(hands[0], drawCard());
+        // The drill deals the hand it wants to ask about: the chart cell
+        // decides the player's two cards and the dealer's up card, and
+        // only the hole card and the hits come off the shoe
+        drillCell = chooseDrillCell();
+
+        const dealt = cellCards(drillCell);
+
+        dealerUp = dealt.up;
+        dealerHole = drawCard();
+
+        addCard(hands[0], dealt.first);
+        addCard(hands[0], dealt.second);
+
+      } else {
+
+        dealerUp = drawCard();
+        dealerHole = drawCard();
+
+        addCard(hands[0], drawCard());
+        addCard(hands[0], drawCard());
+      }
 
       hands[0].wager = betSize();
 
@@ -734,7 +1126,8 @@
 
 
     // Boot, as setup() does it
-    loadBankroll();
+    loadHighscore();
+    loadMastery();
     initialiseShoe();
 
 
@@ -767,6 +1160,8 @@
       setMode: setMode,
       mode: function () { return mode; },
       betSize: betSize,
+      betAmount: function () { return betAmount; },
+      changeBet: changeBet,
       moneyLeft: moneyLeft,
       bankroll: function () { return bankroll; },
       highscore: function () { return highscore; },
@@ -782,6 +1177,15 @@
       resetAccuracy: resetAccuracy,
       grade: grade,
       accuracyHundredths: accuracyHundredths,
+
+      // drill
+      masteryHundredths: masteryHundredths,
+      masteredCount: function () { return masteredCells; },
+      cellLevel: cellLevel,
+      cellCards: cellCards,
+      drillCell: function () { return drillCell; },
+      drillLevel: function () { return firstUnmasteredLevel() || 5; },
+      takeLevelUp: function () { const level = levelUp; levelUp = 0; return level; },
       decisions: function () {
         return { correct: correctDecisions, total: totalDecisions };
       }
@@ -804,6 +1208,9 @@
       MAX_HANDS: MAX_HANDS,
       STARTING_BANKROLL: STARTING_BANKROLL,
       BET: BET,
+      MIN_BET: MIN_BET,
+      MAX_BET: MAX_BET,
+      BET_STEP: BET_STEP,
       MAX_BANK: MAX_BANK
     }
   };

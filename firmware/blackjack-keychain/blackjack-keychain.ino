@@ -4,6 +4,12 @@
   Hardware: ATmega328P-A in the 32 pin TQFP/MLF package, 5 V from
   the USB-C socket, internal 8 MHz RC oscillator, no crystal.
 
+  This is the keychain build. The game itself - the rules, the
+  timing, the betting, the grading and the EEPROM layout - is the
+  same one firmware/nano-blackjack runs, line for line. What is
+  different here is the board, which has a pin for all seven LEDs,
+  and the two extra digits of wiring that come with it.
+
   No serial. Everything the game knows is on the four digit
   display and the seven LEDs, and every input is a button.
 
@@ -79,18 +85,34 @@
   hand is dealt.
 
   Coming into play mode, at power up or back from train mode, the
-  display shows HIGH and then the best bank so far before the
-  first hand is dealt.
+  bank starts over at $100 and the display shows PLAY, then HIGH
+  for half a second, then the best bank so far for half a second,
+  then the usual bet prompt, before the first hand is dealt.
 
   Hold the bank button at any time, in any part of the game, to
   take the display over and show the bankroll. Keep holding past
   a second and it starts flashing HIGH over the best bank, over
-  and over, until the button is let go.
+  and over, until the button is let go. At the bet prompt the
+  bankroll only comes up once the press has become a hold, so a
+  tap that deals the hand never flashes it.
 
-  A hand costs $10, but a shorter bank is not the end of the run:
-  with less than $10 left the whole balance goes on the next hand,
-  so $5 can be bet back up to $10. Only a completely empty bank
-  stops the game.
+  Before every hand the display shows BET, then the bet itself.
+  The bet is the player's to set right there: HIT puts another $5
+  on it, STAND takes $5 off, DOUBLE doubles it and SPLIT halves
+  it, as often as wanted until it reads right. It never goes below
+  $5, never above $100, and never above what the bank holds: a
+  press that would take it past any of those limits is refused,
+  and answers with the same two quick blinks as any other action
+  the game will not take. Tapping the bank button confirms it and
+  the hand is dealt; holding it past that second is only a look at
+  the bank, so a hand is never dealt by accident while the bankroll
+  is being read. The bet chosen carries over to the next hand, so
+  it only has to be set again to change it.
+
+  A hand costs what the bet says, $10 to begin with, but a short
+  bank is not the end of the run: with less than $5 left the whole
+  balance goes on the next hand. Only a completely empty bank stops
+  the game.
 
   The bankroll itself is kept in EEPROM after every hand, so
   switching the keychain off carries the run over to the next
@@ -108,14 +130,14 @@
 
   TRAIN MODE - SW6 to GND
 
-  The same hands with no bankroll. Nothing costs anything, so a
-  double or a split is always offered when the cards allow one.
+  The same hands with no bankroll, so the bet is not asked for and
+  every hand is the same $10. Nothing costs anything, so a double
+  or a split is always offered when the cards allow one.
 
-  Every decision is graded. Correct lights the correct LED; wrong
-  lights the wrong LED and puts the action the book wanted on the
-  display for half a second before the hand carries on, as HIT,
-  STND, DOUB or SPLT. The LEDs stay lit until the next decision
-  replaces them.
+  Every decision is graded. Correct flashes the correct LED for
+  half a second; wrong flashes the wrong LED for the same half
+  second and puts the action the book wanted on the display
+  before the hand carries on, as HIT, STND, DOUB or SPLT.
 
   The bank button shows the running accuracy instead of a bankroll,
   and the accuracy blinks at the end of each hand in place of the
@@ -124,7 +146,16 @@
   100.
 
   Nothing about accuracy is stored between sessions; it starts
-  again from zero each time the switch comes back to GND.
+  again from zero each time the switch comes back to train. Coming
+  into train mode the display shows TRN, then DONE for half a
+  second, then how many of the chart's hands are mastered for half
+  a second. The accuracy is not flashed on the way in, because it
+  is always 0.00 at that point.
+
+  The switch is read all through a hand, not only between hands.
+  Moving it drops the hand that is in play, void, with no money
+  paid out or taken for it, and the display answers with PLAY or
+  TRN as the switch lands.
 
   Rules:
   - 6 deck shoe, reshuffled between hands when it runs low
@@ -139,8 +170,13 @@
   - Surrender disabled
 
   Betting:
-  - $100 to start, a fixed $10 on every hand
-  - A split hand costs another $10, a double costs another $10
+  - $100 to start, and the bet on every hand is the player's,
+    from $5 up to $100, set before the cards come out. A bank
+    holding less than the bet allows caps it, so a hand never
+    stakes more than the bank can lose
+  - Train mode has no bank, so there every hand is the same $10
+  - A split hand and a double each cost another bet the size of
+    the one already on the hand
   - Something is only offered when there is money left to cover
     it, so the bankroll can never run below 0
   - Wins pay even money, a natural pays 3:2, pushes return the
@@ -152,12 +188,13 @@
     to a whole number of dollars
 
   Controls:
-  H = Hit     (SW1, 1k   on A4)
-  S = Stand   (SW2, 3.3k on A4)
-  D = Double  (SW3, 6.8k on A4)
-  P = Split   (SW4, 2.2k on A5)
-  B = Bank    (SW5, 6.8k on A5)   holds the bankroll, or the
-                                 accuracy in train mode
+  H = Hit     (SW1, 1k   on A4)   adds $5 to the bet
+  S = Stand   (SW2, 3.3k on A4)   takes $5 off the bet
+  D = Double  (SW3, 6.8k on A4)   doubles the bet
+  P = Split   (SW4, 2.2k on A5)   halves the bet
+  B = Bank    (SW5, 6.8k on A5)   confirms the bet, and holds the
+                                  bankroll, or the accuracy in
+                                  train mode
 
   The five buttons are two resistor ladders, not five separate
   pins. Each one switches its pin to +5 V through its own resistor
@@ -196,37 +233,61 @@ byte shoe[SHOE_SIZE];
 int shoePosition = 0;
 
 // Betting. Money is counted in cents, so a 3:2 natural on an odd
-// bet is carried exactly rather than rounded away.
-const int STARTING_BANKROLL = 10000;   // $100.00
-const int BET = 1000;                  // $10.00
+// bet is carried exactly rather than rounded away. A long is 32 bits
+// here, which is what $9999.00 needs: a 16 bit int stops at $327.67
+// and 999900 cents would wrap to 16860, ending the run early at
+// $168.60.
+const long STARTING_BANKROLL = 10000;   // $100.00
+
+// The bet is the player's to set before every hand. This is what a
+// run starts on, the least it can be, the most it can be, and what
+// one press moves it by
+const long BET = 1000;      // $10.00, the bet a run starts on
+const long MIN_BET = 500;   // $5.00, the smallest bet allowed
+const long MAX_BET = 10000; // $100.00, the largest bet allowed
+const long BET_STEP = 500;  // $5.00, one press of hit or stand
 
 // $9999.00: the most four digits can show, and where the egg is
-const int MAX_BANK = 999900;
+const long MAX_BANK = 999900;
 
-// Two byte high score, little endian, at the bottom of the EEPROM,
-// then the bankroll, its complement and a format tag right after it
-const int HIGHSCORE_ADDRESS = 0;
-const int BANKROLL_ADDRESS = 2;
+// The one thing kept across a power cut: a four byte high score,
+// little endian, at the bottom of the EEPROM. The bankroll is not
+// stored, so every power up starts a fresh run at 100.
+const int HIGHSCORE_ADDRESS = 0;   // 0 to 3
 
-// Bumped whenever the stored meaning changes. This one counts cents
-// and pays 3:2, so a balance left by an older build is ignored.
-const byte BANKROLL_VERSION = 2;
+// The drill's memory: one byte per hand of the strategy chart. A byte
+// counts right answers in a row, so three in a row masters a hand and
+// a miss starts it again. Three hundred bytes sit above the high score.
+const int MASTERY_TAG_ADDRESS = 4;   // 1 byte, the table's format
+const int MASTERY_ADDRESS = 5;       // 300 bytes, one per chart hand
+const byte MASTERY_VERSION = 2;   // bumped to clear the table on a reflash
+const byte MASTERY_MAX = 3;          // right answers in a row to master
+const byte DRILL_LEVELS = 5;         // difficulty bands in the chart
+const byte REVIEW_EVERY = 6;         // one hand in six looks further back
 
-int bankroll = STARTING_BANKROLL;
-int highscore = 0;
+long bankroll = STARTING_BANKROLL;
+long highscore = 0;
 
-// What is already in EEPROM, so a hand that changed nothing costs
-// no write at all
-int savedBankroll = STARTING_BANKROLL;
+// The bet set for the next hand, kept from hand to hand until it is
+// changed again. Not stored, so a run starts on $10.
+long betAmount = BET;
 
 // Train mode score, one count per decision. Not stored anywhere
 // and reset every time a train session starts.
 int correctDecisions = 0;
 int totalDecisions = 0;
 
-// Latched from the mode switch at the start of each hand
+// Latched the moment the mode switch moves, wherever the game is
 bool trainingMode = false;
 bool modeKnown = false;
+
+// What the switch said when it was last sampled, so a move is seen
+// as an edge
+bool switchWasPlay = true;
+
+// Set the instant the switch moves, and cleared by loop(), which is
+// what tears down the hand that was in play
+bool modeChangePending = false;
 
 // Player actions
 enum Action {
@@ -251,7 +312,7 @@ struct Hand {
   byte aces;       // number of aces in the hand
   byte count;      // number of cards in the hand
   byte first;      // value of the first card
-  int wager;       // money riding on the hand, 0 for the dealer
+  long wager;      // money riding on the hand, 0 for the dealer
   byte pairValue;  // matching value if the hand is a pair, else 0
   bool aceSplit;   // came from splitting aces: one card only
   bool fromSplit;  // came off a split, so 21 is not a natural
@@ -410,26 +471,108 @@ bool canSplit(const Hand &hand, int handCount) {
 }
 
 
-// What one bet costs this round. The bank can fall below a full
-// bet, and then the whole of it goes on the table: $5 staked is
-// better than $5 sat out. Train mode has no bank, so it always
-// plays full bets.
-int betSize() {
+// The bet that goes on the next hand, kept inside what the bank can
+// cover and under the ceiling. Nothing under the minimum can be bet
+// while the bank holds that much, and nothing above the bank at all.
+// A bank too small for the minimum goes on the table whole: $3
+// staked is a better end to a run than $3 sat out. The ceiling keeps
+// one hand from swallowing a fat bank in a single round.
+long chosenBet() {
+
+  if (bankroll <= 0) {
+    return 0;
+  }
+
+  if (bankroll < MIN_BET) {
+    return bankroll;
+  }
+
+  if (betAmount < MIN_BET) {
+    return MIN_BET;
+  }
+
+  if (betAmount > bankroll) {
+    return bankroll;
+  }
+
+  if (betAmount > MAX_BET) {
+    return MAX_BET;
+  }
+
+  return betAmount;
+}
+
+
+// One button's worth of change, held to the same limits: a double
+// that would pass the bank stops at the bank, and a half that would
+// fall under the minimum stops at the minimum. Returns false when
+// the press asked for more than the bank can cover, more than the
+// ceiling allows or less than the minimum, which the caller answers
+// with the usual two blinks so no end of the range is ever silent.
+bool changeBet(char button) {
+
+  // An all in bet has nothing to move: there is no room above it and
+  // the minimum is already out of reach, so every press is refused
+  if (bankroll < MIN_BET) {
+    betAmount = chosenBet();
+    return false;
+  }
+
+  long bet = chosenBet();
+
+  if (button == 'H') {
+    bet += BET_STEP;
+  } else if (button == 'S') {
+    bet -= BET_STEP;
+  } else if (button == 'D') {
+    bet *= 2;
+  } else if (button == 'P') {
+    bet /= 2;
+  }
+
+  // The ceiling and the bank are two separate reasons to stop, and
+  // either one refuses the press. A bank over $100 refuses on the
+  // ceiling first, which is what keeps a single hand to $100.
+  bool overBank = bet > bankroll;
+  bool overMax = bet > MAX_BET;
+  bool underMin = bet < MIN_BET;
+
+  if (overBank) {
+    bet = bankroll;
+  }
+
+  if (overMax) {
+    bet = MAX_BET;
+  }
+
+  if (underMin) {
+    bet = MIN_BET;
+  }
+
+  betAmount = bet;
+
+  return !overBank && !overMax && !underMin;
+}
+
+
+// What one bet costs this round, which is the bet the player has set.
+// Train mode has no bank, so there every hand is the same $10.
+long betSize() {
 
   if (trainingMode) {
     return BET;
   }
 
-  return (bankroll < BET) ? bankroll : BET;
+  return chosenBet();
 }
 
 
 // Money not already riding on the table this round. A double or a
 // split needs another bet out of this, which is what stops the
 // bankroll from running below 0.
-int moneyLeft(const Hand hands[], int handCount) {
+long moneyLeft(const Hand hands[], int handCount) {
 
-  int committed = 0;
+  long committed = 0;
 
   for (int i = 0; i < handCount; i++) {
     committed += hands[i].wager;
@@ -511,13 +654,28 @@ Action bestAction(const Hand &hand, byte dealerUp, int handCount) {
 
     if (total == 12) return (up >= 4 && up <= 6) ? STAND : HIT;
 
-    if (total == 11) return DOUBLE;
+    // These fall through to the available-action check below, so a
+    // hit that leaves 9, 10 or 11 is graded HIT when doubling is
+    // no longer on the table
+    if (total == 11) {
 
-    if (total == 10) return (up <= 9) ? DOUBLE : HIT;
+      // An ace up is the one exception: this device never peeks at
+      // the hole card, and an S17 dealer stands on 17, so 11 against
+      // an ace is a hit rather than a double
+      action = (up == 11) ? HIT : DOUBLE;
 
-    if (total == 9) return (up >= 3 && up <= 6) ? DOUBLE : HIT;
+    } else if (total == 10) {
 
-    return HIT;
+      action = (up <= 9) ? DOUBLE : HIT;
+
+    } else if (total == 9) {
+
+      action = (up >= 3 && up <= 6) ? DOUBLE : HIT;
+
+    } else {
+
+      return HIT;
+    }
   }
 
   // A double is only available on the first two cards
@@ -530,12 +688,397 @@ Action bestAction(const Hand &hand, byte dealerUp, int handCount) {
 
 
 // --------------------------------------------------
+// THE DRILL
+// The chart is 300 hands: ten pair rows, eight soft rows and the
+// twelve hard totals that still have a decision in them, each
+// against the ten dealer up cards. A byte of EEPROM per hand keeps
+// the counting, so nothing here needs a table in RAM.
+// --------------------------------------------------
+
+// The cell space, laid out the way the chart prints it: pairs first,
+// then soft hands, then hard totals, each row running through the ten
+// up cards from 2 to ace
+const int CELL_COUNT = 300;
+const int CELL_SOFT = 100;
+const int CELL_HARD = 180;
+const int NO_CELL = -1;     // a hand the chart has no row for
+
+// A cell index is an int, here and everywhere it is passed around.
+// The chart runs past 256 cells, so a byte index would wrap the hard
+// 13 to 16 rows back onto the pair rows, and 255 would mean both the
+// hard 12 against a 7 and NO_CELL, which made that hand impossible to
+// record and so impossible to master
+
+const byte UP_CARDS[10] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 1 };
+
+// The hand the drill deals this round. What is stored is not this
+// but the row each answer is given on, which moves as the hand is
+// played out
+int drillCell = 0;
+
+// How many hands of the chart are mastered, counted at boot and kept
+// up to date as answers come in
+int masteredCells = 0;
+
+
+// A cell is a pair (0), a soft hand (1) or a hard total (2)
+byte cellKind(int index) {
+
+  if (index < CELL_SOFT) return 0;
+  if (index < CELL_HARD) return 1;
+
+  return 2;
+}
+
+
+byte cellUp(int index) {
+
+  return UP_CARDS[index % 10];
+}
+
+
+// The value of the pair, 1 for a pair of aces
+byte cellPair(int index) {
+
+  return (byte)(index / 10) + 1;
+}
+
+
+// The low card of a soft hand, so 2 is A,2 and 9 is A,9
+byte cellSoftLow(int index) {
+
+  return (byte)((index - CELL_SOFT) / 10) + 2;
+}
+
+
+byte cellHardTotal(int index) {
+
+  return (byte)((index - CELL_HARD) / 10) + 5;
+}
+
+
+// The hands that catch people out: the soft 18s that stand, the 16s
+// that do not, 15 against a ten, 11 against an ace and a pair of 9s
+// against a 7. They make up the last band on their own.
+bool cellIsTricky(int index) {
+
+  byte up = cellUp(index);
+  byte kind = cellKind(index);
+
+  if (kind == 1 && cellSoftLow(index) == 7) {
+    return up == 2 || up == 1 || up >= 7;
+  }
+
+  if (kind == 2) {
+
+    byte total = cellHardTotal(index);
+
+    if (total == 16) return up == 1 || up >= 9;
+    if (total == 15) return up == 10;
+    if (total == 11) return up == 1;
+  }
+
+  if (kind == 0 && cellPair(index) == 9) {
+    return up == 7;
+  }
+
+  return false;
+}
+
+
+// Which band a hand belongs to. The bands run from the hands that
+// come up most to the ones that need the most thought.
+byte cellLevel(int index) {
+
+  if (cellIsTricky(index)) return 5;
+
+  byte kind = cellKind(index);
+
+  if (kind == 0) return 4;   // pairs
+  if (kind == 1) return 3;   // soft hands
+
+  byte total = cellHardTotal(index);
+
+  if (total <= 8) return 1;  // nothing to get wrong
+  if (total <= 11) return 2; // the doubles
+
+  // 12 to 16: a bust card in front of the dealer or not
+  byte up = cellUp(index);
+
+  return (up == 1 || up >= 7) ? 2 : 1;
+}
+
+
+// What is stored against a hand. A byte nothing has written to yet
+// reads back as 255, which counts as unseen like a zero does.
+byte masteryOf(int index) {
+
+  byte value = EEPROM.read(MASTERY_ADDRESS + index);
+
+  return (value > MASTERY_MAX) ? 0 : value;
+}
+
+
+void writeMastery(int index, byte value) {
+
+  if (masteryOf(index) == value) {
+    return;
+  }
+
+  EEPROM.update(MASTERY_ADDRESS + index, value);
+}
+
+
+// The first band with anything left to master, or 0 when the whole
+// chart is mastered
+byte firstUnmasteredLevel() {
+
+  for (byte level = 1; level <= DRILL_LEVELS; level++) {
+
+    for (int i = 0; i < CELL_COUNT; i++) {
+
+      int cell = i;
+
+      if (cellLevel(cell) == level && masteryOf(cell) < MASTERY_MAX) {
+        return level;
+      }
+    }
+  }
+
+  return 0;
+}
+
+
+// How much a hand still needs work: four for one never answered, down
+// to one for a hand a single right answer from mastered
+byte cellWeight(int index) {
+
+  byte mastery = masteryOf(index);
+
+  if (mastery >= MASTERY_MAX) {
+    return 0;
+  }
+
+  return (byte)(MASTERY_MAX - mastery + 1);
+}
+
+
+// Pick the hand to deal: from the first band not yet mastered,
+// weighted towards the hands answered wrong most often, with the odd
+// hand from the bands below so the easy ones stay learned
+int chooseDrillCell() {
+
+  byte level = firstUnmasteredLevel();
+
+  // Everything is mastered: the drill carries on evenly
+  if (level == 0) {
+    return random(CELL_COUNT);
+  }
+
+  bool review = (level > 1) && (random(REVIEW_EVERY) == 0);
+  int total = 0;
+
+  for (int i = 0; i < CELL_COUNT; i++) {
+
+    int cell = i;
+
+    if (review) {
+
+      if (cellLevel(cell) < level && masteryOf(cell) >= MASTERY_MAX) {
+        total++;
+      }
+
+    } else if (cellLevel(cell) == level) {
+
+      total += cellWeight(cell);
+    }
+  }
+
+  if (total == 0) {
+    return random(CELL_COUNT);
+  }
+
+  int pick = random(total);
+
+  for (int i = 0; i < CELL_COUNT; i++) {
+
+    int cell = i;
+
+    if (review) {
+
+      if (cellLevel(cell) < level && masteryOf(cell) >= MASTERY_MAX && pick-- == 0) {
+        return cell;
+      }
+
+    } else if (cellLevel(cell) == level) {
+
+      int weight = cellWeight(cell);
+
+      if (pick < weight) {
+        return cell;
+      }
+
+      pick -= weight;
+    }
+  }
+
+  return random(CELL_COUNT);
+}
+
+
+// The two cards that make the chosen hand, and the dealer's up card.
+// Hard totals are built from two different values, so that no pair
+// stands in for a total the chart prints on a row of its own.
+void cellCards(int index, byte &first, byte &second, byte &up) {
+
+  byte kind = cellKind(index);
+
+  if (kind == 0) {
+
+    first = cellPair(index);
+    second = first;
+
+  } else if (kind == 1) {
+
+    first = 1;
+    second = cellSoftLow(index);
+
+  } else {
+
+    byte total = cellHardTotal(index);
+
+    // Every combination of two different values that adds up, with
+    // one of them kept as the cards go by
+    byte low = 2;
+    byte high = total - 2;
+    byte count = 0;
+
+    for (byte a = 2; a <= 9; a++) {
+
+      byte b = total - a;
+
+      if (b < 2 || b > 10 || b == a) {
+        continue;
+      }
+
+      if (random(++count) == 0) {
+        low = a;
+        high = b;
+      }
+    }
+
+    first = low;
+    second = high;
+  }
+
+  up = cellUp(index);
+}
+
+
+// Where an up card sits in a chart row: the ten columns run 2 to 9,
+// then 10, then the ace
+byte upIndex(byte up) {
+
+  if (up == 1 || up == 11) {
+    return 9;
+  }
+
+  return (byte)(up - 2);
+}
+
+
+// The chart row a hand is standing on, or NO_CELL when the chart has
+// none for it. A hand that can still be split is asked about on its
+// pair row, which is the row bestAction grades it against; once it
+// cannot be split, the total is what the book has to say.
+int cellForHand(const Hand &hand, byte dealerUp, int handCount) {
+
+  if (hand.count < 2 || handIsBust(hand)) {
+    return NO_CELL;
+  }
+
+  if (hand.count == 2 && hand.pairValue != 0 && canSplit(hand, handCount)) {
+    return (hand.pairValue - 1) * 10 + upIndex(dealerUp);
+  }
+
+  byte total = handTotal(hand);
+
+  if (handIsSoft(hand)) {
+
+    // Soft 13 to 20 have rows of their own; a soft 21 stands
+    if (total < 13 || total > 20) {
+      return NO_CELL;
+    }
+
+    return CELL_SOFT + (total - 13) * 10 + upIndex(dealerUp);
+  }
+
+  // Hard 5 to 16 are the totals with a decision in them; 17 and up
+  // stand, and nothing below 5 can be made of two cards
+  if (total < 5 || total > 16) {
+    return NO_CELL;
+  }
+
+  return CELL_HARD + (total - 5) * 10 + upIndex(dealerUp);
+}
+
+
+// One answer, stored against the chart row it was given on. Returns
+// the band number when that answer was the last one the band needed,
+// so the caller can say so, and 0 otherwise.
+byte recordDrill(int cell, bool correct) {
+
+  byte before = masteryOf(cell);
+  byte after;
+
+  if (correct) {
+
+    after = (before < MASTERY_MAX) ? before + 1 : before;
+
+  } else {
+
+    // Three in a row, so a miss starts the count again. A hand that
+    // was already mastered only drops one step, which keeps an odd
+    // slip from wiping out a whole band.
+    after = (before >= MASTERY_MAX) ? 1 : 0;
+  }
+
+  if (after == before) {
+    return 0;
+  }
+
+  writeMastery(cell, after);
+
+  if (before < MASTERY_MAX && after >= MASTERY_MAX) {
+    masteredCells++;
+  } else if (before >= MASTERY_MAX && after < MASTERY_MAX) {
+    masteredCells--;
+  }
+
+  // Did that finish the band?
+  byte level = cellLevel(cell);
+
+  for (int i = 0; i < CELL_COUNT; i++) {
+
+    int other = i;
+
+    if (cellLevel(other) == level && masteryOf(other) < MASTERY_MAX) {
+      return 0;
+    }
+  }
+
+  return level;
+}
+
+
+// --------------------------------------------------
 // PIN MAP
 // One line per pad of the ATmega328P, as wired on the board. The
 // board is fixed, so these are constants rather than settings.
 // --------------------------------------------------
 
-// Mode switch, +5 V for play, GND for train
+// Mode switch, +5 V for play, GND for train. The pull up covers the
+// break in the switch and holds play on a board with none fitted.
 const int MODE_PIN = 0;        // PD0 pad 30
 
 // Button ladders
@@ -551,24 +1094,43 @@ const int LED_CORRECT = 2;     // PD2 pad 32
 const int LED_WRONG   = 1;     // PD1 pad 31
 const byte LED_PUSH_BIT = 6;   // PB6 pad 7, PORTB only
 
+// PB6 and PB7 have no Arduino number, so the push LED and digit 2
+// are written through PORTB rather than digitalWrite()
+void writePortBPin(byte bit, bool on) {
+
+  if (on) {
+    PORTB |= _BV(bit);
+  } else {
+    PORTB &= ~_BV(bit);
+  }
+}
+
+// Every indicator goes through one of these, so a call site does
+// not have to know which pin, or which port, it landed on
+void setCorrectLed(bool on) { digitalWrite(LED_CORRECT, on); }
+void setWrongLed(bool on) { digitalWrite(LED_WRONG, on); }
+void setPairLed(bool on) { digitalWrite(LED_PAIR, on); }
+void setSoftLed(bool on) { digitalWrite(LED_SOFT, on); }
+void setPushLed(bool on) { writePortBPin(LED_PUSH_BIT, on); }
+
 // Four digit display U2, CC56-12EWA, common cathode, with one NPN
 // low side switch per digit. Segments and digit drives are all
 // active high. Segments a to g are shared by all four digits, and
 // the single decimal point is shared with them.
-const int SEG_A  = 12;   // PB4 pad 16
-const int SEG_B  = 5;    // PD5 pad 9
-const int SEG_C  = 7;    // PD7 pad 11
-const int SEG_D  = 11;   // PB3 pad 15
-const int SEG_E  = 13;   // PB5 pad 17
-const int SEG_F  = 10;   // PB2 pad 14
-const int SEG_G  = 6;    // PD6 pad 10
-const int SEG_DP = 9;    // PB1 pad 13
+const int SEG_A  = 12;
+const int SEG_B  = 5;
+const int SEG_C  = 7;
+const int SEG_D  = 11;
+const int SEG_E  = 13;
+const int SEG_F  = 10;
+const int SEG_G  = 6;
+const int SEG_DP = 9;
 
 // One low side switch per digit, Q1 leftmost through Q4 rightmost
-const int DIGIT_1 = A2;  // PC2 pad 25, Q1
-const int DIGIT_3 = A1;  // PC1 pad 24, Q3
-const int DIGIT_4 = 4;   // PD4 pad 2,  Q4
-const byte DIGIT_2_BIT = 7;    // PB7 pad 8, Q2, PORTB only
+const int DIGIT_1 = A2;  // Q1
+const byte DIGIT_2_BIT = 7;    // Q2, PORTB only
+const int DIGIT_3 = A1;  // Q3
+const int DIGIT_4 = 4;   // Q4
 
 // Segment order for the font table below
 const byte SEG_PIN[7] = { SEG_A, SEG_B, SEG_C, SEG_D, SEG_E, SEG_F, SEG_G };
@@ -619,8 +1181,10 @@ const byte FONT[10] = {
 
 // Enough letters for the four action words. A seven segment cell
 // only ever draws a rough letter, so these are the usual shapes.
+const byte LETTER_A = 0x77;   // a b c e f g, a closed A
 const byte LETTER_B = 0x7C;   // c d e f g
 const byte LETTER_D = 0x5E;   // b c d e g
+const byte LETTER_E = 0x79;   // a d e f g
 const byte LETTER_G = 0x3D;   // a c d e f, a C that closes
 const byte LETTER_H = 0x76;   // b c e f g
 const byte LETTER_I = 0x06;   // b c
@@ -628,12 +1192,17 @@ const byte LETTER_L = 0x38;   // d e f
 const byte LETTER_N = 0x54;   // c e g
 const byte LETTER_O = 0x3F;   // a b c d e f
 const byte LETTER_P = 0x73;   // a b e f g
+const byte LETTER_R = 0x50;   // e g
 const byte LETTER_S = 0x6D;   // a c d f g
 const byte LETTER_T = 0x78;   // d e f g
 const byte LETTER_U = 0x3E;   // b c d e f
+const byte LETTER_Y = 0x6E;   // b c d f g
 
 // The label shown when the high score is on the display
 const byte HIGH_WORD[4] = { LETTER_H, LETTER_I, LETTER_G, LETTER_H };
+
+// The label that goes in front of the count of hands mastered
+const byte DONE_WORD[4] = { LETTER_D, LETTER_O, LETTER_N, LETTER_E };
 
 // What the game wants shown, one segment pattern per digit
 byte displayBuffer[4] = { SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK };
@@ -641,22 +1210,39 @@ byte displayBuffer[4] = { SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_B
 // What the bank button shows, rebuilt whenever it is sampled
 byte holdDigits[4] = { SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK };
 
+// The best bank so far, for the half of a long hold that shows it
+byte highScoreDigits[4] = { SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK, SEGMENT_BLANK };
+
 byte refreshIndex = 0;
 byte refreshTicks = 0;
+
+// The bank button as sampled with the display refresh. bankShown is
+// the debounced state, and a change has to hold for three samples
+// before it counts, which is what rides out contact bounce.
 bool bankShown = false;
+byte bankSettle = 0;
 unsigned long bankHeldSince = 0;
 
+// While the bet prompt is up the display stays on the bet even with
+// the bank button down, so a tap that deals never flashes the
+// bankroll. Once the press is too long to be a tap the hold view is
+// let through, and it stays through until the button is let go.
+bool holdViewSuppressed = false;
 
-// PB6 and PB7 have no Arduino number, so the push LED and digit 2
-// are written through PORTB rather than digitalWrite()
-void writePortBPin(byte bit, bool on) {
+// How long a press at the bet prompt has to last before it counts as
+// a hold: a tap shorter than this deals the hand, while anything at
+// or past it only brings the bankroll up and never deals.
+const unsigned long BANK_TAP_MS = 200;
 
-  if (on) {
-    PORTB |= _BV(bit);
-  } else {
-    PORTB &= ~_BV(bit);
-  }
-}
+// How long a hold has to last before its view moves on from the bank
+// to the high score in play mode, or from the accuracy to the mastery
+// in train mode.
+const unsigned long BANK_HOLD_MS = 1000;
+
+// How long each half of a long hold stays on the display, in both
+// modes. Slower than a flicker on purpose: a word and the figure that
+// goes with it need time to be read.
+const unsigned long HOLD_FLASH_MS = 400;
 
 
 void writeSegments(byte pattern) {
@@ -686,7 +1272,7 @@ void digitDrive(byte index, bool on) {
 
 // Writes value into width digits at offset, right justified with
 // blank leading digits. Only the requested digits are touched.
-void numberToDigits(byte *out, byte offset, byte width, int value) {
+void numberToDigits(byte *out, byte offset, byte width, long value) {
 
   for (byte i = 0; i < width; i++) {
     out[offset + i] = SEGMENT_BLANK;
@@ -700,7 +1286,7 @@ void numberToDigits(byte *out, byte offset, byte width, int value) {
 
     i--;
 
-    out[offset + i] = FONT[value % 10];
+    out[offset + i] = FONT[(byte)(value % 10)];
     value /= 10;
 
     if (value == 0) break;
@@ -708,15 +1294,15 @@ void numberToDigits(byte *out, byte offset, byte width, int value) {
 }
 
 
-// Accuracy as a percentage with two decimals, 00.00 to 99.99.
-// A flawless run would need five digits plus the point, so 100
-// is shown as 100. with the last digit blank.
-void accuracyToDigits(byte *out) {
+// A share as a percentage with two decimals, 00.00 to 99.99. A
+// flawless run would need five digits plus the point, so 100 is
+// shown as 100. with the last digit blank.
+void percentageToDigits(byte *out, long part, long whole) {
 
   int hundredths = 0;
 
-  if (totalDecisions > 0) {
-    hundredths = ((long)correctDecisions * 10000) / totalDecisions;
+  if (whole > 0) {
+    hundredths = (part * 10000) / whole;
   }
 
   if (hundredths >= 10000) {
@@ -736,21 +1322,70 @@ void accuracyToDigits(byte *out) {
 }
 
 
-// What holding the bank button shows: the money in play mode, the
-// accuracy in train mode
-void fillHoldView(byte *out) {
+// How many of this train session's decisions were right
+void accuracyToDigits(byte *out) {
 
-  if (trainingMode) {
-    accuracyToDigits(out);
-  } else {
-    // Cents in, dollars out: the half dollar is kept, not shown
-    numberToDigits(out, 0, 4, bankroll / 100);
+  percentageToDigits(out, correctDecisions, totalDecisions);
+}
+
+
+// How many hands of the chart are mastered. Four digits always, so a
+// figure sitting beside a word does not leave blank digits behind it: a
+// blank digit still ghosts a little on this display.
+void masteryToDigits(byte *out) {
+
+  int value = masteredCells;
+
+  for (byte i = 4; i > 0; i--) {
+
+    out[i - 1] = FONT[value % 10];
+    value /= 10;
   }
 }
 
 
+// True once the bank button has been down for a full second, which is
+// where both modes move on to what the long hold shows
+bool holdPastFirstSecond() {
+
+  return (millis() - bankHeldSince) >= BANK_HOLD_MS;
+}
+
+
+// Train mode: past that second the accuracy and the mastery take
+// turns, 400 ms each, with DONE in front of the second one
+bool holdWantsMasteryWord() {
+
+  if (!trainingMode || !holdPastFirstSecond()) {
+    return false;
+  }
+
+  return (((millis() - bankHeldSince - BANK_HOLD_MS) / HOLD_FLASH_MS) % 2) == 0;
+}
+
+
+// What holding the bank button shows: the money in play mode, the
+// accuracy and then the mastery in train mode
+void fillHoldView(byte *out) {
+
+  if (trainingMode) {
+
+    if (holdPastFirstSecond() && !holdWantsMasteryWord()) {
+      masteryToDigits(out);
+    } else {
+      accuracyToDigits(out);
+    }
+
+    return;
+  }
+
+  // Cents in, dollars out: the half dollar is kept, not shown
+  numberToDigits(out, 0, 4, bankroll / 100);
+}
+
+
 // A long hold on the bank button moves on from the bankroll to the
-// best bank: HIGH for 200 ms, the score for 200 ms, round again, for
+// best bank: HIGH for 400 ms, the score for 400 ms, round again, for
 // as long as the button is down. Train mode has no high score, so
 // there the hold stays on the accuracy.
 bool holdWantsHighWord() {
@@ -761,32 +1396,88 @@ bool holdWantsHighWord() {
 
   unsigned long held = millis() - bankHeldSince;
 
-  if (held < 1000) {
+  if (held < BANK_HOLD_MS) {
     return false;
   }
 
-  return (((held - 1000) / 200) % 2) == 0;
+  return (((held - BANK_HOLD_MS) / HOLD_FLASH_MS) % 2) == 0;
+}
+
+
+// The other half of that flash: the best bank itself, in the dollars
+// the bankroll is shown in. Train mode has no high score, so there the
+// hold stays on the accuracy.
+bool holdWantsHighScore() {
+
+  if (trainingMode) {
+    return false;
+  }
+
+  unsigned long held = millis() - bankHeldSince;
+
+  if (held < BANK_HOLD_MS) {
+    return false;
+  }
+
+  return (((held - BANK_HOLD_MS) / HOLD_FLASH_MS) % 2) != 0;
+}
+
+
+// The mode switch is sampled with every display refresh, which runs
+// through pause() in all of the waits, so a move is caught wherever
+// the game happens to be. It is sampled on the same slow tick as the
+// bank button, so it costs well under a millisecond.
+void pollModeSwitch() {
+
+  bool switchPlay = switchSaysPlay();
+
+  if (switchPlay == switchWasPlay) {
+    return;
+  }
+
+  switchWasPlay = switchPlay;
+
+  // The mode changes right here and now. Dropping the hand in play
+  // is left to the checkpoints in playRound(), which see the flag on
+  // their way round and return instead of dealing on.
+  trainingMode = !switchPlay;
+  modeChangePending = true;
 }
 
 
 void refreshDisplay() {
 
-  // Sample the bank button now and then. Holding it takes the
-  // display over from whatever the game was showing.
+  // Sample the bank button and the mode switch now and then:
+  // holding the button takes the display over from whatever the game
+  // was showing, and the switch is what changes mode.
   if ((refreshTicks++ & 7) == 0) {
+
+    pollModeSwitch();
 
     bool down = (readLadder(BTN_SIDE_PIN) == LEVEL_6K8);
 
-    // Start the hold clock on the edge, so the first second is the
-    // bankroll and only then does it move on
-    if (down && !bankShown) {
-      bankHeldSince = millis();
+    if (down == bankShown) {
+
+      bankSettle = 0;
+
+    } else if (++bankSettle >= 3) {
+
+      bankSettle = 0;
+      bankShown = down;
+
+      // Start the hold clock on the edge, so the first second is
+      // the bankroll and only then does it move on
+      if (bankShown) {
+        bankHeldSince = millis();
+      }
     }
 
-    bankShown = down;
-
     if (bankShown) {
+
       fillHoldView(holdDigits);
+
+      // Cents in, dollars out, as with the bankroll above
+      numberToDigits(highScoreDigits, 0, 4, highscore / 100);
     }
   }
 
@@ -796,11 +1487,22 @@ void refreshDisplay() {
 
   refreshIndex = (refreshIndex + 1) & 3;
 
-  if (bankShown) {
+  if (bankShown && !holdViewSuppressed) {
 
     if (holdWantsHighWord()) {
+
       writeSegments(HIGH_WORD[refreshIndex]);
+
+    } else if (holdWantsHighScore()) {
+
+      writeSegments(highScoreDigits[refreshIndex]);
+
+    } else if (holdWantsMasteryWord()) {
+
+      writeSegments(DONE_WORD[refreshIndex]);
+
     } else {
+
       writeSegments(holdDigits[refreshIndex]);
     }
 
@@ -836,10 +1538,9 @@ void initialiseDisplay() {
   pinMode(SEG_DP, OUTPUT);
 
   pinMode(DIGIT_1, OUTPUT);
+  DDRB |= _BV(DIGIT_2_BIT);
   pinMode(DIGIT_3, OUTPUT);
   pinMode(DIGIT_4, OUTPUT);
-
-  DDRB |= _BV(DIGIT_2_BIT);
 
   writeSegments(SEGMENT_BLANK);
 
@@ -866,13 +1567,20 @@ void clearDisplay() {
 }
 
 
-// Blinks the bankroll, or the accuracy in train mode, for half a
-// second
+// Blinks what the hand left behind: the bankroll in play mode, and in
+// train mode the accuracy. The mastery is only ever shown behind a
+// hold on the bank button, so the figure that just changed is the one
+// that blinks here.
 void flashSummary() {
 
   for (byte i = 0; i < 2; i++) {
 
-    fillHoldView(displayBuffer);
+    if (trainingMode) {
+      accuracyToDigits(displayBuffer);
+    } else {
+      numberToDigits(displayBuffer, 0, 4, bankroll / 100);
+    }
+
     pause(125);
 
     clearDisplay();
@@ -881,7 +1589,31 @@ void flashSummary() {
 }
 
 
-// On the way into play mode: the label, then the best bank so far
+// The word for the mode the switch has just been put in
+void showModeWord(bool play) {
+
+  clearDisplay();
+
+  if (play) {
+
+    displayBuffer[0] = LETTER_P;
+    displayBuffer[1] = LETTER_L;
+    displayBuffer[2] = LETTER_A;
+    displayBuffer[3] = LETTER_Y;
+
+  } else {
+
+    displayBuffer[0] = LETTER_T;
+    displayBuffer[1] = LETTER_R;
+    displayBuffer[2] = LETTER_N;
+  }
+
+  pause(700);
+}
+
+
+// On the way into play mode: the label, then the best bank so far,
+// half a second each so both can be read before the bet prompt
 void showHighScore() {
 
   clearDisplay();
@@ -890,11 +1622,45 @@ void showHighScore() {
     displayBuffer[i] = HIGH_WORD[i];
   }
 
-  pause(200);
+  pause(500);
 
   numberToDigits(displayBuffer, 0, 4, highscore / 100);
 
-  pause(200);
+  pause(500);
+}
+
+
+// On the way into train mode: DONE, then how many hands of the
+// chart are mastered, half a second each. The session's accuracy is
+// not shown here: it is 0.00 every time the mode comes round, so it
+// says nothing, where the mastery count carries over from run to run
+void showMastery() {
+
+  clearDisplay();
+
+  for (byte i = 0; i < 4; i++) {
+    displayBuffer[i] = DONE_WORD[i];
+  }
+
+  pause(500);
+
+  masteryToDigits(displayBuffer);
+
+  pause(500);
+}
+
+
+// A band finished: L and the number of the band now being worked on,
+// centred in the middle two digits so the announcement sits between
+// the hands it separates
+void showLevelUp(byte level) {
+
+  clearDisplay();
+
+  displayBuffer[1] = LETTER_L;
+  displayBuffer[2] = FONT[level % 10];
+
+  pause(700);
 }
 
 
@@ -968,7 +1734,6 @@ void initialiseLeds() {
   pinMode(LED_LOSE, OUTPUT);
   pinMode(LED_CORRECT, OUTPUT);
   pinMode(LED_WRONG, OUTPUT);
-
   DDRB |= _BV(LED_PUSH_BIT);
 
   digitalWrite(LED_PAIR, LOW);
@@ -977,7 +1742,7 @@ void initialiseLeds() {
   digitalWrite(LED_LOSE, LOW);
   digitalWrite(LED_CORRECT, LOW);
   digitalWrite(LED_WRONG, LOW);
-  writePortBPin(LED_PUSH_BIT, false);
+  setPushLed(LOW);
 }
 
 
@@ -986,11 +1751,8 @@ void initialiseLeds() {
 // interval. The game never picks up again: only a reset ends it.
 void easterEgg() {
 
-  // The light show never ends, so the run is banked as finished
-  // here: a reset then comes back playable at 100 instead of
-  // dropping straight into the egg all over again
-  bankroll = STARTING_BANKROLL;
-  saveBankroll();
+  // The light show never ends. Only a reset leaves it, and a reset
+  // starts a fresh run at 100 because nothing of this one is stored
 
   // Nothing above 9999 could be displayed anyway
   clearDisplay();
@@ -998,14 +1760,14 @@ void easterEgg() {
 
   while (true) {
 
-    digitalWrite(LED_PAIR, random(2));
-    digitalWrite(LED_SOFT, random(2));
+    setPairLed(random(2));
+    setSoftLed(random(2));
     digitalWrite(LED_WIN, random(2));
     digitalWrite(LED_LOSE, random(2));
-    digitalWrite(LED_CORRECT, random(2));
-    digitalWrite(LED_WRONG, random(2));
+    setCorrectLed(random(2));
+    setWrongLed(random(2));
 
-    writePortBPin(LED_PUSH_BIT, random(2));
+    setPushLed(random(2));
 
     pause(random(20, 120));
   }
@@ -1015,10 +1777,7 @@ void easterEgg() {
 void setOutcomeLed(Outcome outcome) {
 
   digitalWrite(LED_WIN, outcome == OUTCOME_WIN);
-
-  // Push has no Arduino number, so it goes through PORTB
-  writePortBPin(LED_PUSH_BIT, outcome == OUTCOME_PUSH);
-
+  setPushLed(outcome == OUTCOME_PUSH);
   digitalWrite(LED_LOSE, outcome == OUTCOME_LOSE);
 }
 
@@ -1035,12 +1794,15 @@ void initialiseInputs() {
   pinMode(BTN_MAIN_PIN, INPUT);
   pinMode(BTN_SIDE_PIN, INPUT);
 
-  // The mode switch always drives its pin to a rail
-  pinMode(MODE_PIN, INPUT);
+  // The mode switch drives this pin to a rail either way, and the
+  // pull up tidies the moment between throws
+  pinMode(MODE_PIN, INPUT_PULLUP);
 }
 
 
-bool inPlayMode() {
+// True when the mode switch is at the play end. A build with no
+// switch fitted has the pull up and so reads play always.
+bool switchSaysPlay() {
 
   return digitalRead(MODE_PIN) == HIGH;
 }
@@ -1090,10 +1852,16 @@ byte settledLevel(int pin) {
 
 
 // Hold until the button is let go again, which also rides out
-// any contact bounce on the way up
+// any contact bounce on the way up. A mode change gives up on the
+// button rather than waiting for it to be let go.
 void waitForRelease(int pin) {
 
   while (readLadder(pin) != LEVEL_NONE) {
+
+    if (modeChangePending) {
+      return;
+    }
+
     pause(5);
   }
 
@@ -1143,16 +1911,23 @@ char readButton() {
 // Waits for one of the four action buttons. The bank button is not
 // an action: holding it only changes what the display shows, and
 // refreshDisplay already handles that, so it is swallowed here.
-Action waitForAction() {
+// Returns false when the mode switch moved instead of a button being
+// pressed, which drops the hand rather than asking for a decision on
+// it.
+bool waitForAction(Action &chosen) {
 
   while (true) {
 
+    if (modeChangePending) {
+      return false;
+    }
+
     char button = readButton();
 
-    if (button == 'H') return HIT;
-    if (button == 'S') return STAND;
-    if (button == 'D') return DOUBLE;
-    if (button == 'P') return SPLIT;
+    if (button == 'H') { chosen = HIT;    return true; }
+    if (button == 'S') { chosen = STAND;  return true; }
+    if (button == 'D') { chosen = DOUBLE; return true; }
+    if (button == 'P') { chosen = SPLIT;  return true; }
   }
 }
 
@@ -1203,47 +1978,6 @@ void splitHand(Hand hands[], int index, int &handCount) {
 
 
 // --------------------------------------------------
-// EEPROM
-// --------------------------------------------------
-
-// The bankroll is stored with its complement behind a format tag. A
-// write cut short by a power loss can only damage one byte, so a
-// damaged save reads back as a mismatch instead of a wrong balance.
-void saveBankroll() {
-
-  EEPROM.put(BANKROLL_ADDRESS, BANKROLL_VERSION);
-  EEPROM.put(BANKROLL_ADDRESS + 1, bankroll);
-  EEPROM.put(BANKROLL_ADDRESS + 3, (int)~bankroll);
-
-  savedBankroll = bankroll;
-}
-
-
-// -1 when nothing trustworthy is stored, which is what a blank chip,
-// a half written pair and an older build's balance all look like
-int loadBankroll() {
-
-  byte version = 0;
-  int value = 0;
-  int checkValue = 0;
-
-  EEPROM.get(BANKROLL_ADDRESS, version);
-  EEPROM.get(BANKROLL_ADDRESS + 1, value);
-  EEPROM.get(BANKROLL_ADDRESS + 3, checkValue);
-
-  if (version != BANKROLL_VERSION) {
-    return -1;
-  }
-
-  if (checkValue != (int)~value) {
-    return -1;
-  }
-
-  return value;
-}
-
-
-// --------------------------------------------------
 // PLAY ONE ROUND
 // --------------------------------------------------
 
@@ -1255,28 +1989,161 @@ void waitForRestart() {
   numberToDigits(displayBuffer, 0, 4, 0);
 
   setOutcomeLed(OUTCOME_LOSE);
-  digitalWrite(LED_SOFT, LOW);
-  digitalWrite(LED_PAIR, LOW);
-  digitalWrite(LED_CORRECT, LOW);
-  digitalWrite(LED_WRONG, LOW);
+  setSoftLed(false);
+  setPairLed(false);
+  setCorrectLed(LOW);
+  setWrongLed(LOW);
 
-  // The press and its release both have to finish first
+  // The press and its release both have to finish first. A mode
+  // change is a way out: the bank is only reset when play mode is
+  // entered again, so going to train and back starts a fresh run
   while (!anyButtonDown()) {
+
+    if (modeChangePending) {
+      return;
+    }
+
     pause(20);
   }
 
   while (anyButtonDown()) {
+
+    if (modeChangePending) {
+      return;
+    }
+
     pause(20);
   }
 
   bankroll = STARTING_BANKROLL;
-  saveBankroll();
+  betAmount = BET;
 
   setOutcomeLed(OUTCOME_NONE);
 }
 
 
+// Before the cards come out the bet is the player's to set. BET names
+// what the number that follows is, then the four action buttons move
+// the bet and a tap of the bank button deals the hand. Returns false
+// when the mode switch moved instead, which drops the round before a
+// card is dealt.
+bool askForBet() {
+
+  clearDisplay();
+
+  displayBuffer[0] = LETTER_B;
+  displayBuffer[1] = LETTER_E;
+  displayBuffer[2] = LETTER_T;
+
+  pause(700);
+
+  while (true) {
+
+    if (modeChangePending) {
+      return false;
+    }
+
+    // The amount stays up while the buttons are worked
+    numberToDigits(displayBuffer, 0, 4, betSize() / 100);
+
+    // The press is timed from here, so a tap and a hold can be told
+    // apart once it is let go
+    unsigned long pressedAt = millis();
+
+    byte main = settledLevel(BTN_MAIN_PIN);
+
+    if (main != LEVEL_NONE) {
+
+      char button = 0;
+
+      if (main == LEVEL_1K)  button = 'H';
+      if (main == LEVEL_3K3) button = 'S';
+      if (main == LEVEL_6K8) button = 'D';
+
+      waitForRelease(BTN_MAIN_PIN);
+
+      if (modeChangePending) {
+        return false;
+      }
+
+      // A press past either end blinks twice, as any refused
+      // action does
+      if (!changeBet(button)) {
+        rejectAction();
+      }
+
+      continue;
+    }
+
+    byte side = settledLevel(BTN_SIDE_PIN);
+
+    if (side == LEVEL_2K2) {
+
+      waitForRelease(BTN_SIDE_PIN);
+
+      if (modeChangePending) {
+        return false;
+      }
+
+      // Half of $5 is under the minimum, which is refused the
+      // same way
+      if (!changeBet('P')) {
+        rejectAction();
+      }
+
+      continue;
+    }
+
+    if (side == LEVEL_6K8) {
+
+      // A tap deals the hand; a hold only looks at the bank. The
+      // display stays on the bet until the press is too long to be a
+      // tap, so a tap never flashes the bankroll on its way to the
+      // first card, and a hold that has shown the bank never deals.
+      bool held = false;
+
+      while (readLadder(BTN_SIDE_PIN) != LEVEL_NONE) {
+
+        if (modeChangePending) {
+          return false;
+        }
+
+        if (!held && (millis() - pressedAt) >= BANK_TAP_MS) {
+          held = true;
+          holdViewSuppressed = false;
+        }
+
+        pause(5);
+      }
+
+      pause(20);
+
+      if (modeChangePending) {
+        return false;
+      }
+
+      if (!held) {
+        return true;
+      }
+
+      // The hold was a look at the bank, not a confirmation: the
+      // bet comes back as soon as the button is let go
+      holdViewSuppressed = true;
+      continue;
+    }
+
+    pause(10);
+  }
+}
+
+
 void playRound() {
+
+  // A switch moved since the last round: loop() shows the new mode
+  // rather than this one dealing a hand
+  if (modeChangePending) {
+    return;
+  }
 
   if (shoeIsLow()) {
     initialiseShoe();
@@ -1284,24 +2151,70 @@ void playRound() {
 
   // Switching back from train mode with an empty bank
   if (!trainingMode && bankroll <= 0) {
+
     waitForRestart();
+
+    if (modeChangePending) {
+      return;
+    }
   }
 
   // New round, no result showing yet
   setOutcomeLed(OUTCOME_NONE);
-  digitalWrite(LED_CORRECT, LOW);
-  digitalWrite(LED_WRONG, LOW);
+  setCorrectLed(LOW);
+  setWrongLed(LOW);
+
+  // The bet is set here, in play mode only: train mode has no bank
+  // to bet and no reason to ask. The hold view starts off while the
+  // prompt is up, so a tap of the bank button deals without first
+  // putting the bankroll on the display; askForBet() lets it through
+  // only once the press is too long to be a tap.
+  if (!trainingMode) {
+
+    holdViewSuppressed = true;
+
+    bool confirmed = askForBet();
+
+    holdViewSuppressed = false;
+
+    if (!confirmed) {
+      return;
+    }
+  }
 
   Hand hands[MAX_HANDS];
   int handCount = 1;
 
   clearHand(hands[0]);
 
-  byte dealerUp = drawCard();
-  byte dealerHole = drawCard();
+  byte dealerUp;
+  byte dealerHole;
+  byte first;
+  byte second;
 
-  addCard(hands[0], drawCard());
-  addCard(hands[0], drawCard());
+  if (trainingMode) {
+
+    // The drill deals the hand it wants to ask about. The chart cell
+    // decides both player cards and the dealer's up card; only the
+    // hole card and the hits come off the shoe, so no search of the
+    // shoe is needed and a hand the chart has but a shoe rarely
+    // deals can still come up
+    drillCell = chooseDrillCell();
+    cellCards(drillCell, first, second, dealerUp);
+
+    dealerHole = drawCard();
+
+  } else {
+
+    dealerUp = drawCard();
+    dealerHole = drawCard();
+
+    first = drawCard();
+    second = drawCard();
+  }
+
+  addCard(hands[0], first);
+  addCard(hands[0], second);
 
   hands[0].wager = betSize();
 
@@ -1310,9 +2223,18 @@ void playRound() {
   clearHand(dealer);
   addCard(dealer, dealerUp);
 
+  // The band this round has finished, if it finished one
+  byte finishedLevel = 0;
+
   int current = 0;
 
   while (current < handCount) {
+
+    // The hand was dropped between hands of a split, so it stops
+    // here rather than playing the remaining ones out
+    if (modeChangePending) {
+      return;
+    }
 
     // A freshly split hand holds one card and needs a second
     if (hands[current].count == 1) {
@@ -1320,8 +2242,8 @@ void playRound() {
       addCard(hands[current], drawCard());
 
       showTable(hands[current], cardValue(dealerUp));
-      digitalWrite(LED_SOFT, handIsSoft(hands[current]));
-      digitalWrite(LED_PAIR, hands[current].pairValue != 0);
+      setSoftLed(handIsSoft(hands[current]));
+      setPairLed(hands[current].pairValue != 0);
       pause(500);
 
       // Split aces are played with that single card
@@ -1335,8 +2257,8 @@ void playRound() {
     if (handIsNatural(hands[current])) {
 
       showTable(hands[current], cardValue(dealerUp));
-      digitalWrite(LED_SOFT, handIsSoft(hands[current]));
-      digitalWrite(LED_PAIR, LOW);
+      setSoftLed(handIsSoft(hands[current]));
+      setPairLed(false);
       pause(700);
 
       current++;
@@ -1348,10 +2270,14 @@ void playRound() {
     while (true) {
 
       showTable(hands[current], cardValue(dealerUp));
-      digitalWrite(LED_SOFT, handIsSoft(hands[current]));
-      digitalWrite(LED_PAIR, hands[current].pairValue != 0);
+      setSoftLed(handIsSoft(hands[current]));
+      setPairLed(hands[current].pairValue != 0);
 
-      Action chosen = waitForAction();
+      Action chosen;
+
+      if (!waitForAction(chosen)) {
+        return;
+      }
 
       // Reject actions this hand cannot make, without grading them.
       // Train mode has no bankroll, so there only the cards can say
@@ -1373,9 +2299,9 @@ void playRound() {
       }
 
       // Play mode takes the decision at face value and says nothing
-      // about it. Train mode grades every decision: the LEDs stay lit
-      // until the next decision replaces them, and a wrong one also
-      // shows the action the book wanted before the hand carries on.
+      // about it. Train mode grades every decision, lights the correct
+      // or wrong LED to say which it was, and shows the action the
+      // book wanted when the answer is wrong.
       if (trainingMode) {
 
         Action correct = bestAction(hands[current], dealerUp, handCount);
@@ -1387,14 +2313,33 @@ void playRound() {
           correctDecisions++;
         }
 
-        digitalWrite(LED_CORRECT, correctChoice);
-        digitalWrite(LED_WRONG, !correctChoice);
+        setCorrectLed(correctChoice);
+        setWrongLed(!correctChoice);
 
-        if (!correctChoice) {
+        // Every decision is stored against the row the hand stood on
+        // when the answer was given, so the 12 that a hit makes out of
+        // an 8 is learned as well as the 8 was. It is stored right
+        // here rather than at the end of the hand, so a power cut or a
+        // flick of the switch cannot lose it. A hand with no row of
+        // its own, such as a bust or a 21, counts for the accuracy
+        // only.
+        int cell = cellForHand(hands[current], dealerUp, handCount);
 
-          showActionWord(correct);
-          pause(500);
+        if (cell != NO_CELL) {
+          finishedLevel = recordDrill(cell, correctChoice);
         }
+
+        // Both LEDs flash for half a second and then go out, so the
+        // answer to the previous decision is never still showing when
+        // the next one is asked
+        if (!correctChoice) {
+          showActionWord(correct);
+        }
+
+        pause(500);
+
+        setCorrectLed(false);
+        setWrongLed(false);
       }
 
       if (chosen == STAND) {
@@ -1417,8 +2362,8 @@ void playRound() {
       addCard(hands[current], drawCard());
 
       showTable(hands[current], cardValue(dealerUp));
-      digitalWrite(LED_SOFT, handIsSoft(hands[current]));
-      digitalWrite(LED_PAIR, hands[current].pairValue != 0);
+      setSoftLed(handIsSoft(hands[current]));
+      setPairLed(hands[current].pairValue != 0);
       pause(350);
 
       if (handIsBust(hands[current])) {
@@ -1452,10 +2397,15 @@ void playRound() {
     pause(500);
   }
 
-  digitalWrite(LED_CORRECT, LOW);
-  digitalWrite(LED_WRONG, LOW);
-  digitalWrite(LED_SOFT, LOW);
-  digitalWrite(LED_PAIR, LOW);
+  // A hand dropped inside that pause never reaches the dealer
+  if (modeChangePending) {
+    return;
+  }
+
+  setCorrectLed(LOW);
+  setWrongLed(LOW);
+  setSoftLed(false);
+  setPairLed(false);
 
   // Nothing to beat if every hand has already busted. The first
   // two digits keep following the last hand that is still alive.
@@ -1482,6 +2432,10 @@ void playRound() {
     // half second so the total climbs where it can be watched.
     while (handTotal(dealer) < 17) {
 
+      if (modeChangePending) {
+        return;
+      }
+
       addCard(dealer, drawCard());
 
       showTable(hands[displayHand], handTotal(dealer));
@@ -1497,6 +2451,12 @@ void playRound() {
   // RESULT
   // --------------------------------------------------
 
+  // A dropped hand is void: it is not settled, so no money moves and
+  // nothing is paid out or taken for it
+  if (modeChangePending) {
+    return;
+  }
+
   byte dealerTotal = handTotal(dealer);
   bool dealerNatural = handIsNatural(dealer);
 
@@ -1504,10 +2464,10 @@ void playRound() {
 
     byte playerTotal = handTotal(hands[i]);
     bool playerNatural = handIsNatural(hands[i]);
-    int wager = hands[i].wager;
+    long wager = hands[i].wager;
 
     Outcome outcome = OUTCOME_PUSH;
-    int change = 0;
+    long change = 0;
 
     if (playerTotal > 21) {
 
@@ -1557,9 +2517,14 @@ void playRound() {
       bankroll += change;
     }
 
+    // The result LED flashes for half a second and then goes out,
+    // the same way the correct and wrong LEDs do in train mode, so
+    // it is never still lit while the next hand is being played
     showTable(hands[i], dealerTotal);
     setOutcomeLed(outcome);
-    pause(900);
+    pause(500);
+    setOutcomeLed(OUTCOME_NONE);
+    pause(400);
   }
 
   if (!trainingMode) {
@@ -1574,18 +2539,19 @@ void playRound() {
       bankroll = MAX_BANK;
     }
 
-    // A better bankroll than ever before is kept for good
+    // A better bankroll than ever before is kept for good. It is the
+    // only thing about a run that a power cut leaves behind
     if (bankroll > highscore) {
 
       highscore = bankroll;
       EEPROM.put(HIGHSCORE_ADDRESS, highscore);
     }
+  }
 
-    // Carry the balance over to the next session, unless a push
-    // left it exactly where it was
-    if (bankroll != savedBankroll) {
-      saveBankroll();
-    }
+  // A band finished somewhere in this round: say which one is next now
+  // that the hand is over, never in the middle of it
+  if (finishedLevel && finishedLevel < DRILL_LEVELS) {
+    showLevelUp((byte)(finishedLevel + 1));
   }
 
   // Easter egg: the bank cannot be beaten, and it never comes back
@@ -1616,36 +2582,43 @@ void setup() {
   initialiseLeds();
   initialiseInputs();
 
-  int storedBank = loadBankroll();
+  // What the switch reads now, so the first sample during a pause
+  // has something to compare against
+  switchWasPlay = switchSaysPlay();
 
+  // The high score is the only thing left by an earlier run. A blank
+  // EEPROM reads back as -1.
   highscore = 0;
   EEPROM.get(HIGHSCORE_ADDRESS, highscore);
 
-  // A blank chip, a damaged save or a balance from an older build
-  // means whatever high score is left behind is in the old units
-  // too, so it goes with it
-  if (storedBank < 0) {
-
-    highscore = 0;
-    EEPROM.put(HIGHSCORE_ADDRESS, highscore);
-  }
-
-  // A blank EEPROM reads back as -1
   if (highscore < 0) {
     highscore = 0;
   }
 
-  // Pick up the run where it was left. A run that finished wiped out
-  // or on the 9999 jackpot starts over at 100.
-  if (storedBank < 0 || storedBank == 0 || storedBank >= MAX_BANK) {
+  // Every power up starts a fresh run at 100
+  bankroll = STARTING_BANKROLL;
 
-    bankroll = STARTING_BANKROLL;
-    saveBankroll();
+  // The drill table has a format byte of its own. A table left by an
+  // older build, or a blank EEPROM, is cleared once: every hand then
+  // starts unseen, which is what a zero byte already means.
+  if (EEPROM.read(MASTERY_TAG_ADDRESS) != MASTERY_VERSION) {
 
-  } else {
+    for (int i = 0; i < CELL_COUNT; i++) {
+      EEPROM.update(MASTERY_ADDRESS + i, 0);
+    }
 
-    bankroll = storedBank;
-    savedBankroll = bankroll;
+    EEPROM.update(MASTERY_TAG_ADDRESS, MASTERY_VERSION);
+  }
+
+  // Counted once here and kept up to date as answers come in, so the
+  // display never has to run through 300 bytes to show a percentage
+  masteredCells = 0;
+
+  for (int i = 0; i < CELL_COUNT; i++) {
+
+    if (masteryOf(i) >= MASTERY_MAX) {
+      masteredCells++;
+    }
   }
 
   // Seed the random generator. A6 and A7 are the two ADC inputs that
@@ -1673,19 +2646,35 @@ void setup() {
 
 void loop() {
 
-  // The switch is read between hands, not in the middle of one
-  bool wantTraining = !inPlayMode();
+  bool modeChanged = false;
   bool enteredPlay = false;
 
-  if (!modeKnown || wantTraining != trainingMode) {
+  if (!modeKnown) {
 
+    // The switch decides from the first hand on. A build with no
+    // switch fitted is pulled up, so it comes up in play.
     modeKnown = true;
-    enteredPlay = !wantTraining;
-    trainingMode = wantTraining;
+    modeChanged = true;
+    enteredPlay = switchSaysPlay();
+    switchWasPlay = enteredPlay;
+    trainingMode = !enteredPlay;
+
+  } else if (modeChangePending) {
+
+    // The switch moved mid-hand: pollModeSwitch() has changed the
+    // mode already, and playRound() has dropped the hand
+    modeChangePending = false;
+    modeChanged = true;
+    enteredPlay = !trainingMode;
+  }
+
+  if (modeChanged) {
 
     setOutcomeLed(OUTCOME_NONE);
-    digitalWrite(LED_CORRECT, LOW);
-    digitalWrite(LED_WRONG, LOW);
+    setSoftLed(false);
+    setPairLed(false);
+    setCorrectLed(LOW);
+    setWrongLed(LOW);
 
     if (trainingMode) {
 
@@ -1693,11 +2682,28 @@ void loop() {
       correctDecisions = 0;
       totalDecisions = 0;
     }
+
+    // PLAY or TRN, before anything else the new mode has to say
+    showModeWord(enteredPlay);
   }
 
-  // HIGH, then the best bank, before the first hand
   if (enteredPlay) {
+
+    // Play starts from the same place every time it is entered, the
+    // same as a power up: the bank is 100 and the bet is back to its
+    // default. Only the high score carries over, because EEPROM is
+    // the only thing that outlives a run.
+    bankroll = STARTING_BANKROLL;
+    betAmount = BET;
+
+    // HIGH, then the best bank, before the first hand
     showHighScore();
+
+  } else if (modeChanged) {
+
+    // Into train mode, where DONE and the mastery count follow the
+    // TRN word
+    showMastery();
   }
 
   playRound();

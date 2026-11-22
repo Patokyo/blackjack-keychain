@@ -46,8 +46,10 @@
 
   // Enough letters for the four action words. A seven segment cell only
   // ever draws a rough letter, so these are the usual shapes.
+  const LETTER_A = 0x77;   // a b c e f g, a closed A
   const LETTER_B = 0x7C;   // c d e f g
   const LETTER_D = 0x5E;   // b c d e g
+  const LETTER_E = 0x79;   // a d e f g
   const LETTER_G = 0x3D;   // a c d e f, a C that closes
   const LETTER_H = 0x76;   // b c e f g
   const LETTER_I = 0x06;   // b c
@@ -55,12 +57,28 @@
   const LETTER_N = 0x54;   // c e g
   const LETTER_O = 0x3F;   // a b c d e f
   const LETTER_P = 0x73;   // a b e f g
+  const LETTER_R = 0x50;   // e g
   const LETTER_S = 0x6D;   // a c d f g
   const LETTER_T = 0x78;   // d e f g
   const LETTER_U = 0x3E;   // b c d e f
+  const LETTER_Y = 0x6E;   // b c d f g
 
   // The label shown when the best bank is on the display
   const HIGH_WORD = [LETTER_H, LETTER_I, LETTER_G, LETTER_H];
+
+  // The label that goes in front of the count of hands mastered
+  const DONE_WORD = [LETTER_D, LETTER_O, LETTER_N, LETTER_E];
+
+  // How long each half of a long hold stays up, in both modes. Slower than
+  // a flicker on purpose: a word and the figure that goes with it need time
+  // to be read.
+  const HOLD_FLASH_MS = 400;
+
+  // The word for the mode the switch has just been put in
+  const MODE_WORDS = {
+    play: [LETTER_P, LETTER_L, LETTER_A, LETTER_Y],
+    train: [LETTER_T, LETTER_R, LETTER_N]
+  };
 
   const ACTION_WORDS = {
     H: [LETTER_H, LETTER_I, LETTER_T],
@@ -209,9 +227,7 @@
   // Accuracy as a percentage with two decimals, 00.00 to 99.99. A
   // flawless run would need five digits plus the point, so 100 is shown
   // as 100. with the last digit blank.
-  function accuracyToDigits(out) {
-
-    const hundredths = game.accuracyHundredths();
+  function percentageToDigits(out, hundredths) {
 
     if (hundredths >= 10000) {
 
@@ -230,21 +246,68 @@
   }
 
 
-  // What holding the bank button shows: the money in play mode, the
-  // accuracy in train mode
-  function fillHoldView(out) {
+  // How many of this train session's decisions were right
+  function accuracyToDigits(out) {
 
-    if (trainingMode) {
-      accuracyToDigits(out);
-    } else {
-      // Cents in, dollars out: the half dollar is kept, not shown
-      numberToDigits(out, 0, 4, game.displayBankroll());
+    percentageToDigits(out, game.accuracyHundredths());
+  }
+
+
+  // How many hands of the chart are mastered. Four digits always, so a
+  // figure sitting beside a word does not leave blank digits behind it: a
+  // blank digit still ghosts a little on this display.
+  function masteryToDigits(out) {
+
+    let value = game.masteredCount();
+
+    for (let i = 4; i > 0; i--) {
+
+      out[i - 1] = FONT[value % 10];
+      value = Math.floor(value / 10);
     }
   }
 
 
+  // True once the bank button has been down for a full second, which is
+  // where both modes move on to what the long hold shows
+  function holdPastFirstSecond() {
+
+    return (performance.now() - bankHeldSince) >= 1000;
+  }
+
+
+  // Train mode: past that second the accuracy and the mastery take turns,
+  // 400 ms each, with DONE in front of the second one
+  function holdWantsMasteryWord() {
+
+    if (!trainingMode || !holdPastFirstSecond()) return false;
+
+    return (Math.floor((performance.now() - bankHeldSince - 1000) / HOLD_FLASH_MS) % 2) === 0;
+  }
+
+
+  // What holding the bank button shows: the money in play mode, the
+  // accuracy and then the mastery in train mode
+  function fillHoldView(out) {
+
+    if (trainingMode) {
+
+      if (holdPastFirstSecond() && !holdWantsMasteryWord()) {
+        masteryToDigits(out);
+      } else {
+        accuracyToDigits(out);
+      }
+
+      return;
+    }
+
+    // Cents in, dollars out: the half dollar is kept, not shown
+    numberToDigits(out, 0, 4, game.displayBankroll());
+  }
+
+
   // A long hold on the bank button moves on from the bankroll to the best
-  // bank: HIGH for 200 ms, the score for 200 ms, round again, for as long
+  // bank: HIGH for 400 ms, the score for 400 ms, round again, for as long
   // as the button is down. Train mode has no best bank, so there the hold
   // stays on the accuracy.
   function holdWantsHighWord() {
@@ -255,7 +318,7 @@
 
     if (held < 1000) return false;
 
-    return (Math.floor((held - 1000) / 200) % 2) === 0;
+    return (Math.floor((held - 1000) / HOLD_FLASH_MS) % 2) === 0;
   }
 
 
@@ -263,6 +326,10 @@
 
     if (holdWantsHighWord()) {
       return HIGH_WORD;
+    }
+
+    if (holdWantsMasteryWord()) {
+      return DONE_WORD;
     }
 
     fillHoldView(holdDigits);
@@ -325,12 +392,20 @@
   }
 
 
-  // Blinks the bankroll, or the accuracy in train mode, for half a second
+  // Blinks what the hand left behind: the bankroll in play mode, and in
+  // train mode the accuracy. The mastery is only ever shown behind a hold
+  // on the bank button, so the figure that just changed is the one that
+  // blinks here.
   async function flashSummary() {
 
     for (let i = 0; i < 2; i++) {
 
-      fillHoldView(displayBuffer);
+      if (trainingMode) {
+        accuracyToDigits(displayBuffer);
+      } else {
+        numberToDigits(displayBuffer, 0, 4, game.displayBankroll());
+      }
+
       await pause(125);
 
       clearDisplay();
@@ -339,7 +414,19 @@
   }
 
 
-  // On the way into play mode: the label, then the best bank so far
+  // The band just finished: L and its number, centred in the middle two
+  // digits so the announcement sits between the hands it separates
+  async function showLevel(level) {
+
+    clearDisplay();
+
+    displayBuffer[1] = LETTER_L;
+    displayBuffer[2] = FONT[level % 10];
+
+    await pause(700);
+  }
+
+
   async function showHighScore() {
 
     clearDisplay();
@@ -353,6 +440,19 @@
     numberToDigits(displayBuffer, 0, 4, game.displayHighscore());
 
     await pause(200);
+  }
+
+
+  // PLAY or TRN, before anything else the new mode has to say
+  async function showModeWord(play) {
+
+    clearDisplay();
+
+    MODE_WORDS[play ? 'play' : 'train'].forEach(function (pattern, index) {
+      displayBuffer[index] = pattern;
+    });
+
+    await pause(700);
   }
 
 
@@ -391,6 +491,46 @@
   }
 
 
+  // Before the cards come out the bet is the player's to set. BET names
+  // what the number that follows is, then the four action buttons move the
+  // bet and a tap of the bank button deals the hand.
+  async function askForBet() {
+
+    clearDisplay();
+
+    displayBuffer[0] = LETTER_B;
+    displayBuffer[1] = LETTER_E;
+    displayBuffer[2] = LETTER_T;
+
+    await pause(700);
+
+    while (true) {
+
+      if (pendingModeChange) return false;
+
+      // The amount stays up while the buttons are worked
+      numberToDigits(displayBuffer, 0, 4, Math.floor(game.betSize() / 100));
+
+      const press = await waitForBetPress();
+
+      if (press === null || pendingModeChange) return false;
+
+      // A hold was a look at the bank, not a confirmation
+      if (press.action === 'B') {
+
+        if (press.held < 1000) return true;
+
+        continue;
+      }
+
+      // A press past either end blinks twice, as any refused action does
+      if (!game.changeBet(press.action)) {
+        await rejectAction();
+      }
+    }
+  }
+
+
   function setOutcomeLed(outcome) {
 
     leds.win = (outcome === 'win');
@@ -405,14 +545,33 @@
 
   let actionWaiter = null;
   let pressWaiter = null;
+  let betWaiter = null;
 
-  // Latched from the mode switch at the start of each hand
+  // Latched from the mode switch the moment it moves, not between hands
   let trainingMode = false;
   let modeKnown = false;
-  let switchPosition = 'train';
+  let switchPosition = null;
+
+  // Set the instant the switch moves, and cleared by loop(), which is
+  // what tears down the hand that was in play
+  let pendingModeChange = false;
+
+  // How long the last bank press lasted, so a tap can deal the hand and
+  // a hold can only look at the money
+  let lastBankHoldMs = 0;
 
 
   function takePress(action) {
+
+    // The bet prompt takes every press, the bank button included
+    if (betWaiter) {
+
+      const resolve = betWaiter;
+      betWaiter = null;
+      resolve({ action: action, held: lastBankHoldMs });
+
+      return;
+    }
 
     if (pressWaiter) {
 
@@ -441,6 +600,18 @@
 
     return new Promise(function (resolve) {
       actionWaiter = resolve;
+    });
+  }
+
+
+  // One press at the bet prompt: a card button moves the bet, a tap of
+  // the bank button deals it
+  function waitForBetPress() {
+
+    paint();
+
+    return new Promise(function (resolve) {
+      betWaiter = resolve;
     });
   }
 
@@ -480,6 +651,7 @@
 
     if (!bankDown) return;
 
+    lastBankHoldMs = performance.now() - bankHeldSince;
     bankDown = false;
 
     clearInterval(bankTicker);
@@ -513,9 +685,48 @@
 
   function setSwitch(position) {
 
+    if (position === switchPosition) return;
+
     switchPosition = position;
 
     els.modeSwitch.setAttribute('aria-checked', position === 'train' ? 'true' : 'false');
+
+    // Before the first hand the loop reads the switch itself
+    if (!modeKnown) return;
+
+    trainingMode = (position === 'train');
+    game.setMode(trainingMode ? 'train' : 'play');
+    pendingModeChange = true;
+
+    // A band announcement belongs to the round being dropped
+    game.takeLevelUp();
+
+    // Whatever the round was waiting on gives up on its press
+    dropWaiters();
+  }
+
+
+  // A press the round was waiting on is abandoned when the switch moves,
+  // which is what drops the hand instead of playing it on
+  function dropWaiters() {
+
+    if (actionWaiter) {
+      const resolve = actionWaiter;
+      actionWaiter = null;
+      resolve(null);
+    }
+
+    if (betWaiter) {
+      const resolve = betWaiter;
+      betWaiter = null;
+      resolve(null);
+    }
+
+    if (pressWaiter) {
+      const resolve = pressWaiter;
+      pressWaiter = null;
+      resolve(null);
+    }
   }
 
 
@@ -562,7 +773,11 @@
   window.addEventListener('keyup', function (event) {
 
     if (event.key.length === 1 && event.key.toUpperCase() === 'B') {
+
       hideBank();
+
+      // A key release is the press at the bet prompt, as a click is
+      if (betWaiter) takePress('B');
     }
   });
 
@@ -573,19 +788,30 @@
 
   async function playRound() {
 
+    // A switch moved since the last round: loop() shows the new mode
+    // rather than this one dealing a hand
+    if (pendingModeChange) return;
+
     if (game.shoeIsLow()) {
       game.initialiseShoe();
     }
 
     // Switching back from train mode with an empty bank
     if (!trainingMode && game.bankroll() <= 0) {
+
       await waitForBankRestart();
+
+      if (pendingModeChange) return;
     }
 
     // New round, no result showing yet
     setOutcomeLed(null);
     leds.correct = false;
     leds.wrong = false;
+
+    // The bet is set here, in play mode only: train mode has no bank to
+    // bet and no reason to ask
+    if (!trainingMode && !(await askForBet())) return;
 
     const hands = game.hands;
     let handCount = 1;
@@ -598,6 +824,9 @@
     let current = 0;
 
     while (current < handCount) {
+
+      // The hand was dropped between hands of a split, so it stops here
+      if (pendingModeChange) return;
 
       const hand = hands[current];
 
@@ -642,6 +871,9 @@
 
         const chosen = await waitForAction();
 
+        // The switch moved instead of a button being pressed
+        if (chosen === null) return;
+
         // Reject actions this hand cannot make, without grading them.
         // Train mode has no bankroll, so there only the cards can say no;
         // in play mode the money has to be there as well.
@@ -668,7 +900,7 @@
         if (trainingMode) {
 
           const correct = game.bestAction(hand, up, handCount);
-          const correctChoice = game.grade(chosen, correct);
+          const correctChoice = game.grade(chosen, correct, hand, handCount);
 
           leds.correct = correctChoice;
           leds.wrong = !correctChoice;
@@ -734,6 +966,9 @@
       await pause(500);
     }
 
+    // A hand dropped inside that pause never reaches the dealer
+    if (pendingModeChange) return;
+
     leds.correct = false;
     leds.wrong = false;
     leds.soft = false;
@@ -766,6 +1001,8 @@
       // second so the total climbs where it can be watched.
       while (game.handTotal(dealer) < 17) {
 
+        if (pendingModeChange) return;
+
         game.addCard(dealer, game.drawCard());
 
         showTable(hands[displayHand], game.handTotal(dealer));
@@ -782,6 +1019,10 @@
     // RESULT
     // ------------------------------------------------
 
+    // A dropped hand is void: it is not settled, so no money moves and
+    // nothing is paid out or taken for it
+    if (pendingModeChange) return;
+
     const dealerTotal = game.handTotal(dealer);
 
     for (let i = 0; i < handCount; i++) {
@@ -795,6 +1036,14 @@
     }
 
     game.finishRound();
+
+    // A band finished somewhere in this round: say which one is next now
+    // that the hand is over, never in the middle of it
+    const finished = trainingMode ? game.takeLevelUp() : 0;
+
+    if (finished && finished < 5) {
+      await showLevel(finished + 1);
+    }
 
     // Easter egg: the bank cannot be beaten, and it never comes back
     if (game.jackpot()) {
@@ -830,7 +1079,8 @@
 
     paint();
 
-    await waitForRestart();
+    // A mode change is a way out that leaves the bank where it is
+    if ((await waitForRestart()) === null) return;
 
     game.restartBank();
 
@@ -873,19 +1123,32 @@
 
     while (true) {
 
-      // The switch is read between hands, not in the middle of one
-      const wantTraining = (switchPosition === 'train');
+      let modeChanged = false;
       let enteredPlay = false;
 
-      if (!modeKnown || wantTraining !== trainingMode) {
+      if (!modeKnown) {
 
+        // The switch decides from the first hand on
         modeKnown = true;
-        enteredPlay = !wantTraining;
-        trainingMode = wantTraining;
-
+        modeChanged = true;
+        enteredPlay = (switchPosition === 'play');
+        trainingMode = !enteredPlay;
         game.setMode(trainingMode ? 'train' : 'play');
 
+      } else if (pendingModeChange) {
+
+        // The switch moved mid-hand: setSwitch() has changed the mode
+        // already, and the round has dropped the hand
+        pendingModeChange = false;
+        modeChanged = true;
+        enteredPlay = !trainingMode;
+      }
+
+      if (modeChanged) {
+
         setOutcomeLed(null);
+        leds.soft = false;
+        leds.pair = false;
         leds.correct = false;
         leds.wrong = false;
 
@@ -894,11 +1157,20 @@
           // Every train session starts from nothing
           game.resetAccuracy();
         }
+
+        // PLAY or TRN, before anything else the new mode has to say
+        await showModeWord(enteredPlay);
       }
 
-      // HIGH, then the best bank, before the first hand
       if (enteredPlay) {
+
+        // HIGH, then the best bank, before the first hand
         await showHighScore();
+
+      } else if (modeChanged) {
+
+        // Into train mode, where the accuracy blinking follows TRN
+        await flashSummary();
       }
 
       await playRound();
