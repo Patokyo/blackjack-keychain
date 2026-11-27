@@ -3,8 +3,9 @@
   Blackjack Keychain - instruction booklet.
 
   Booklet page is 50 x 70 mm, the size of the board. Two folded pieces
-  (8 pages) are imposed on ONE A4 sheet, printed double-sided flipping on
-  the long edge, and cut apart.
+  (8 pages) make one booklet; THREE booklets are imposed on ONE A4 sheet,
+  printed double-sided flipping on the long edge and cut apart: six
+  pieces to a side.
 
   Pages 1 to 8 follow docs/instruction-book.txt:
 
@@ -15,9 +16,12 @@
     side 1:  A 8 | 1    B 6 | 3
     side 2:  A 2 | 7    B 4 | 5
 
-  The two pieces sit at x 5 and 105; their reverse sides are printed at the
-  mirrored x, which is where a long-edge flip puts them. All four faces of
-  each piece share the one sheet and nothing is thrown away.
+  A pair of pieces sits at x 5 and 105; their reverse sides are printed at
+  the mirrored x, which is where a long-edge flip puts them.   The pair is
+  stamped again at y 94 and y 176 by the script at the foot of this file,
+  so a side carries three booklets while the page text is written once.
+  All four faces of each piece share the one sheet and nothing is thrown
+  away.
 
   Ink: one dark ink, one red, plus colour only where the board itself
   uses it - blue, amber, green and red for the lights, and the four
@@ -131,6 +135,8 @@
     height: 70mm;
     border: 0.15mm solid #c9c9c9;
   }
+  /* Three booklets to a sheet: the pair at y 12 is the one written out,
+     and the script at the foot of the file stamps it at 94 and 176. */
   .piece::before,
   .piece::after {
     content: "";
@@ -567,60 +573,59 @@
   .notes {
     position: absolute;
     left: 5mm;
-    top: 178mm;
+    top: 252mm;
     width: 200mm;
     color: var(--ink);
   }
   .notes .kicker {
-    font: 600 5pt/1 "Josefin Sans";
+    font: 600 4.6pt/1 "Josefin Sans";
     letter-spacing: 0.14em;
     color: var(--ink-soft);
-    margin: 0 0 2.4mm;
+    margin: 0 0 1.5mm;
   }
   .notes h1 {
-    font: 400 18pt/1.02 "Bungee";
+    font: 400 11pt/1.02 "Bungee";
     letter-spacing: 0;
-    margin: 0 0 2.6mm;
+    margin: 0 0 1.5mm;
     color: var(--ink);
-    text-shadow: 0.85mm 0.85mm 0 var(--red);
+    text-shadow: 0.56mm 0.56mm 0 var(--red);
   }
   .notes hr {
     border: 0;
     border-top: 0.4mm solid var(--ink);
-    margin: 4mm 0;
+    margin: 2.4mm 0;
   }
   .notes p, .notes li {
     font-family: "Josefin Sans", sans-serif;
-    font-size: 8.8pt;
-    line-height: 1.38;
-    margin: 0 0 2.2mm;
+    font-size: 7.2pt;
+    line-height: 1.3;
+    margin: 0 0 1.3mm;
   }
   .notes h2 {
-    font: 600 5.4pt/1 "Josefin Sans";
+    font: 600 5pt/1 "Josefin Sans";
     letter-spacing: 0.1em;
-    margin: 3.6mm 0 1.8mm;
+    margin: 0 0 1.3mm;
     color: var(--red);
   }
-  .notes h2:first-child { margin-top: 0; }
-  .notes ol { margin: 0 0 2mm; padding-left: 5.4mm; }
-  .notes ol li { margin-bottom: 1.6mm; }
-  .notes .cols { column-count: 2; column-gap: 9mm; }
+  .notes ol { margin: 0 0 1.3mm; padding-left: 5mm; }
+  .notes ol li { margin-bottom: 1mm; }
+  .notes .cols { column-count: 3; column-gap: 6mm; }
   .notes .cols > * { break-inside: avoid; }
   .notes .warning {
-    border-left: 1.3mm solid var(--red);
+    border-left: 1.1mm solid var(--red);
     background: #f7dbd6;
-    padding: 1.8mm 2.4mm 0.4mm 2.6mm;
-    margin: 0 0 2.2mm;
+    padding: 1.2mm 2mm 0.2mm 2.2mm;
+    margin: 0 0 1.3mm;
   }
   .notes .warning p { margin: 0; }
-  .notes .quiet { color: var(--ink-soft); font-size: 8pt; }
+  .notes .quiet { color: var(--ink-soft); font-size: 6.6pt; }
   .notes .stamp {
     display: inline-block;
-    font: 600 4.4pt/1 "Josefin Sans";
+    font: 600 4pt/1 "Josefin Sans";
     letter-spacing: 0.1em;
     border: 0.35mm solid var(--red);
     color: var(--red);
-    padding: 1.1mm 1.5mm 0.9mm;
+    padding: 0.9mm 1.3mm 0.8mm;
     transform: rotate(-2deg);
   }
 </style>
@@ -918,7 +923,7 @@
      ============================================================ -->
 <div class="sheet">
 
-  <div class="piece" style="left:5mm; top:20mm;">
+  <div class="piece" style="left:5mm; top:12mm;">
     <div class="tag">A · outside · 8 | 1</div>
 
     <!-- page 8: basic strategy, the back page -->
@@ -1024,7 +1029,7 @@
     </div>
   </div>
 
-  <div class="piece" style="left:105mm; top:20mm;">
+  <div class="piece" style="left:105mm; top:12mm;">
     <div class="tag">B · outside · 6 | 3</div>
 
     <!-- page 6: quick button guide -->
@@ -1091,56 +1096,33 @@
 
   <div class="notes">
     <div class="kicker">BLACKJACK KEYCHAIN · SIDE 1 OF 2</div>
-    <h1>PRINT, FOLD, STAPLE</h1>
+    <h1>THREE TO A SHEET</h1>
 
-    <p class="stamp">8 PAGES · ONE SHEET · TWO PIECES · NO SCALING</p>
+    <p class="stamp">3 BOOKLETS · 6 PIECES · NO SCALING</p>
 
     <hr>
 
     <div class="cols">
-      <h2>WHAT TO PRINT</h2>
-      <p>These two A4 pages are one sheet of paper, printed double-sided
-      and flipping on the long edge, at 100% with no scaling. Side 1
-      carries the outside of the booklet and these notes; side 2 carries
-      the inside.</p>
-
-      <h2>WHAT IS ON THE SHEET</h2>
-      <p>Two pieces, 100 × 70 mm. Each piece is one sheet of the booklet:
-      fold it in half on its ticks and it is 50 × 70 mm, the size of the
-      board. The tag beside each piece names its letter and the two pages
-      on that face.</p>
-
-      <h2>CHECK IT BEFORE YOU CUT</h2>
-      <div class="warning">
-        <p>Hold the printed sheet up to a light. Page 2 must sit directly
-        behind page 1, the right way up, and page 7 behind page 8. If the
-        back of a piece shows a different page, or a page is upside down,
-        the printer flipped the second side on the short edge: print again
-        with long-edge, or book, binding.</p>
-
-        <p>The two sides should also meet, cut line on cut line. Side 2 is
-        already nudged a millimetre to cancel the sideways slip most home
-        printers put into the reverse pass.</p>
+      <div>
+        <h2>PRINT BOTH SIDES</h2>
+        <p>Both pages, double-sided, flipping on the long edge, at 100%
+        with no scaling. Each row of two pieces is one booklet: three rows
+        to the sheet.</p>
       </div>
 
-      <h2>ASSEMBLY</h2>
-      <ol>
-        <li>Cut along the grey lines. A steel rule and a knife give a
-        straighter edge than scissors. Nothing outside the lines is kept.</li>
-        <li>Fold each piece in half along its ticks with the outside faces
-        showing: on the piece with page 1, page 1 stays out. Running a blunt
-        rule along the fold first makes it crisper.</li>
-        <li>Nest the two pieces: the one with page 1 outermost, then the
-        one with page 3 on its outer face.</li>
-        <li>Staple twice on the fold, about 10 mm in from each end, through
-        both layers. Open the booklet and flatten the staple legs with a
-        fingernail or the flat of the rule.</li>
-      </ol>
+      <div>
+        <h2>CHECK BEFORE YOU CUT</h2>
+        <p>Hold the sheet to a light: page 2 must sit behind page 1 the
+        right way up, and 7 behind 8. A page upside down means the second
+        side was printed on the short edge.</p>
+      </div>
 
-      <p class="quiet">Page numbers sit at the foot of each page, odd on
-      the right. A booklet that reads 1 to 8 in order, with no page upside
-      down, is bound correctly. Nothing is printed outside these two
-      pieces, so nothing is wasted.</p>
+      <div>
+        <h2>CUT, FOLD, STAPLE</h2>
+        <p>Cut on the grey lines. Fold each piece in half on its ticks,
+        outside faces out. Nest page 1 outermost, then page 3, and staple
+        twice on the fold.</p>
+      </div>
     </div>
   </div>
 
@@ -1153,7 +1135,7 @@
      ============================================================ -->
 <div class="sheet sheet--back">
 
-  <div class="piece" style="left:105mm; top:20mm;">
+  <div class="piece" style="left:105mm; top:12mm;">
     <div class="tag">A · inside · 2 | 7</div>
 
     <!-- page 2: the rules -->
@@ -1230,7 +1212,7 @@
     </div>
   </div>
 
-  <div class="piece" style="left:5mm; top:20mm;">
+  <div class="piece" style="left:5mm; top:12mm;">
     <div class="tag">B · inside · 4 | 5</div>
 
     <!-- page 4: train mode -->
@@ -1275,8 +1257,8 @@
     <div class="kicker">BLACKJACK KEYCHAIN · SIDE 2 OF 2</div>
     <h1>THE INSIDE FACES</h1>
 
-    <p>Side 2 carries the inside of both pieces: page 2 with 7, and page 4
-    with 5. Cut and fold them exactly as side 1 says.</p>
+    <p>Side 2 carries the inside of every piece: page 2 with 7, and page 4
+    with 5, three times over. Cut and fold them exactly as side 1 says.</p>
 
     <p class="quiet">If a piece's inside pages are upside down, the second
     side was printed short edge first: print it again with long-edge, or
@@ -1284,6 +1266,28 @@
   </div>
 
 </div>
+
+<script>
+  // Three booklets to a sheet. The pair of pieces on each side is written
+  // out once and stamped again 82 mm lower, twice, so no page of text is
+  // duplicated in this file. A copy sits at y 12, 94 and 176.
+  document.querySelectorAll('.sheet').forEach(function (sheet) {
+
+    var pieces = Array.prototype.filter.call(sheet.children, function (node) {
+      return node.classList.contains('piece');
+    });
+
+    [94, 176].forEach(function (top) {
+
+      pieces.forEach(function (piece) {
+
+        var copy = piece.cloneNode(true);
+        copy.style.top = top + 'mm';
+        sheet.appendChild(copy);
+      });
+    });
+  });
+</script>
 
 </body>
 </html>
