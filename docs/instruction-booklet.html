@@ -1044,7 +1044,7 @@
         <p>A pair becomes two hands, doubling your bet.</p></div>
 
       <div class="btnrow"><span class="k">BANK</span>
-        <p>Hold to show the bankroll, or in Train mode the accuracy and then how many hands you have mastered.</p></div>
+        <p>Hold to show the bankroll, or in Train mode the accuracy, then DONE and how many hands you have mastered.</p></div>
 
       <div class="pgfoot"><span>BUTTONS</span><span>6</span></div>
     </div>
@@ -1217,7 +1217,8 @@
         </div>
         <div>
           <span class="name">RIGHT · WRONG</span>
-          <p>Train mode only. Every decision is marked as it is made.</p>
+          <p>Train mode only. Every decision is marked as it is made; a wrong one
+          then shows the move the book wanted: <b>HIT, STND, DOUB or SPLT</b>.</p>
         </div>
       </div>
 
@@ -1236,43 +1237,13 @@
     <div class="page left">
       <div class="hd"><span class="n">04</span><h2>TRAIN MODE</h2></div>
 
-      <p>In Train mode every decision you make is checked against the basic strategy chart on the back cover.</p>
+      <p class="tight">In Train mode every decision you make is checked against the chart on the back cover.</p>
 
-      <div class="ledrow">
-        <div class="dot green"></div>
-        <div>
-          <span class="name">RIGHT</span>
-          <p>You made the correct decision.</p>
-        </div>
-      </div>
+      <p class="tight">Each deal is picked by difficulty, training you on the easier decisions first before testing the harder ones. <b class="red">Three right calls in a row master a decision,</b> and the game remembers it.</p>
 
-      <div class="ledrow">
-        <div class="dot"></div>
-        <div>
-          <span class="name">WRONG</span>
-          <p>You made the incorrect decision.</p>
-          <p>The display then shows the correct move: <b>HIT, STND, DOUB or SPLT</b></p>
-        </div>
-      </div>
+      <p class="tight">Master every hand in a level and you level up: <b>L</b> then the number of the next one. There are <b>300 hands</b> to master in all &mdash; can you master them all?</p>
 
-      <p class="tight">Each hand comes from the first band you have not mastered. After each hand the display shows your accuracy.</p>
-
-      <div class="screen tiny">
-        <svg viewBox="0 0 248 94" role="img" aria-label="The display showing an accuracy of 87.50 percent">
-          <g class="ghost">
-            <use href="#segG" x="0"/><use href="#segG" x="64"/>
-            <use href="#segG" x="128"/><use href="#segG" x="192"/>
-            <use href="#dpG" x="0"/><use href="#dpG" x="64"/>
-            <use href="#dpG" x="128"/><use href="#dpG" x="192"/>
-          </g>
-          <use class="lit" href="#d8" x="0"/>
-          <use class="lit" href="#d7" x="64"/>
-          <use class="lit" href="#dpG" x="64"/>
-          <use class="lit" href="#d5" x="128"/>
-          <use class="lit" href="#d0" x="192"/>
-        </svg>
-      </div>
-      <div class="cap"><span>percentage of correct decisions | </span><span>hold BANK: accuracy, then mastery</span></div>
+      <p class="tight"><b>DONE.</b> Hold BANK to see how many you have mastered, labelled <b>DONE</b>. The accuracy comes first on the hold, and blinks after every hand. The count is kept when the power goes off, and shows on the way into TRAIN too.</p>
 
       <div class="pgfoot"><span>TRAIN MODE</span><span>4</span></div>
     </div>

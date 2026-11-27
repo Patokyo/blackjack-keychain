@@ -29,14 +29,22 @@ pair means two 9s.
 Soft LED, amber: an ace is counting as 11, and the LED goes out once the
 ace must be 1.
 A natural 21 shows but is never asked to act.
-Letters stand in for words: BET, PLAY, TRN, HIGH.
+Letters stand in for words: BET, PLAY, TRN, HIGH, DONE, L.
 
 PAGE 4
 Train mode.
-Nothing is at stake and every decision is graded against basic strategy.
-Right agrees, wrong shows what the book wanted: hit, stand, double or
-split. The game records the percentage of correct decisions in each
-session, showing it after each hand and when the bank button is held.
+In train mode every decision you make is checked against the chart on the
+back cover. Nothing is at stake; right agrees and wrong shows what the
+book wanted: hit, stand, double or split.
+Each deal is picked by difficulty, training you on the easier decisions
+first before testing the harder ones. Three right calls in a row master a
+decision, and the game remembers it. Master every hand in a level and you
+level up: L then the number of the next one. There are 300 hands to
+master in all - can you master them all?
+Hold the bank button to see how many you have mastered, labelled DONE.
+The accuracy comes first on the hold, and blinks after every hand. The
+count is kept when the power goes off, and shows on the way into train
+mode too.
 
 PAGE 5
 Play mode.
