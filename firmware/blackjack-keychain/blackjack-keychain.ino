@@ -73,8 +73,12 @@
   The soft LED is lit while an ace is being counted as 11, and the
   pair LED while the first two cards match.
 
-  Play mode does not grade anything. The correct and wrong LEDs
-  stay dark and no advice is given: that is what train mode is for.
+  Play mode says nothing about a decision: the correct and wrong
+  LEDs stay dark and no advice is given, which is what train mode
+  is for. It still checks the answer in secret, because a wrong
+  decision takes that hand back out of the drill, so it has to be
+  mastered again in train mode. A right one leaves the mastery
+  alone: only train mode ever moves a hand on.
 
   Once the player stands the dealer turns its hole card over and
   draws a card every half second, so the total climbs where the
@@ -1068,6 +1072,26 @@ byte recordDrill(int cell, bool correct) {
   }
 
   return level;
+}
+
+
+// A wrong decision in play mode takes the hand back out of the drill.
+// Nothing is said and no accuracy is counted: the accuracy is train
+// mode's alone. A hand that was mastered loses that, so it has to be
+// mastered again in train mode.
+void forgetDrill(int cell) {
+
+  byte before = masteryOf(cell);
+
+  if (before == 0) {
+    return;
+  }
+
+  writeMastery(cell, 0);
+
+  if (before >= MASTERY_MAX) {
+    masteredCells--;
+  }
 }
 
 
@@ -2298,10 +2322,11 @@ void playRound() {
         continue;
       }
 
-      // Play mode takes the decision at face value and says nothing
-      // about it. Train mode grades every decision, lights the correct
-      // or wrong LED to say which it was, and shows the action the
-      // book wanted when the answer is wrong.
+      // Play mode says nothing about the decision: the correct and
+      // wrong LEDs stay dark and no advice is given. Train mode grades
+      // every decision, lights the correct or wrong LED to say which it
+      // was, and shows the action the book wanted when the answer is
+      // wrong.
       if (trainingMode) {
 
         Action correct = bestAction(hands[current], dealerUp, handCount);
@@ -2340,6 +2365,24 @@ void playRound() {
 
         setCorrectLed(false);
         setWrongLed(false);
+
+      } else {
+
+        // A wrong decision in play mode is still graded, silently: no
+        // LED, no word, nothing said about the answer. What it does do
+        // is take that hand back out of the drill, so a hand played
+        // badly has to be mastered again in train mode. A right decision
+        // leaves the mastery alone: only train mode ever moves it on.
+        Action correct = bestAction(hands[current], dealerUp, handCount);
+
+        if (chosen != correct) {
+
+          int cell = cellForHand(hands[current], dealerUp, handCount);
+
+          if (cell != NO_CELL) {
+            forgetDrill(cell);
+          }
+        }
       }
 
       if (chosen == STAND) {

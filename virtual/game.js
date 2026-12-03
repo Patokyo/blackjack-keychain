@@ -1076,6 +1076,41 @@
     }
 
 
+    // A wrong decision in play mode takes the hand back out of the drill.
+    // Nothing is said and no accuracy is counted: the accuracy is train
+    // mode's alone. A hand that was mastered loses that, so it has to be
+    // mastered again in train mode.
+    function forgetDrill(cell) {
+
+      const before = mastery[cell];
+
+      if (before === 0) return;
+
+      mastery[cell] = 0;
+
+      if (before >= MASTERY_MAX) masteredCells--;
+
+      saveMastery();
+    }
+
+
+    // The play mode view of a decision: compares the answer with the
+    // book and takes a wrong one back out of the drill, saying nothing
+    // about it and counting no accuracy. A right answer changes nothing
+    // at all, because only train mode ever moves a hand on. Returns
+    // whether the answer was wrong.
+    function forgetWrong(chosen, hand, up, handCount) {
+
+      if (chosen === bestAction(hand, up, handCount)) return false;
+
+      const cell = cellForHand(hand, up, handCount);
+
+      if (cell !== NO_CELL) forgetDrill(cell);
+
+      return true;
+    }
+
+
     // How much of the chart is mastered, in hundredths of a percent
     function masteryHundredths() {
 
@@ -1176,6 +1211,7 @@
       // train mode
       resetAccuracy: resetAccuracy,
       grade: grade,
+      forgetWrong: forgetWrong,
       accuracyHundredths: accuracyHundredths,
 
       // drill

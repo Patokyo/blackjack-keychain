@@ -893,8 +893,8 @@
           continue;
         }
 
-        // Play mode takes the decision at face value and says nothing
-        // about it. Train mode grades every decision: the LEDs stay lit
+        // Play mode says nothing about the decision: no LED and no
+        // word. Train mode grades every decision: the LEDs stay lit
         // until the next decision replaces them, and a wrong one also
         // shows the action the book wanted before the hand carries on.
         if (trainingMode) {
@@ -908,6 +908,13 @@
           if (!correctChoice) {
             await showActionWord(correct);
           }
+
+        } else {
+
+          // Play mode says nothing either way, but a wrong decision
+          // still takes the hand back out of the drill, so train mode
+          // has to master it again. A right one changes nothing.
+          game.forgetWrong(chosen, hand, up, handCount);
         }
 
         if (chosen === 'S') {
